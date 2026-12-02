@@ -1,0 +1,31 @@
+'use client';
+
+import type { z } from 'zod';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ApiError, axiosClient } from '@/lib/api/axios-client';
+import { mesKeys } from '@/lib/api/query-keys';
+import type { completeStepSchema, createOrderSchema, holdOrderSchema,
+  replenishResourceSchema, resumeOrderSchema, reworkOrderSchema, startStepSchema } from '@/lib/schemas/mes-schemas';
+
+function useMesMutation<Input>(path: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Input) => axiosClient.post(path, input),
+    onSuccess: () => client.invalidateQueries({queryKey: mesKeys.all}),
+    onError: (error) => {
+      if (error instanceof ApiError && ['station_unavailable', 'stock_deficit', 'invalid_state'].includes(error.code ?? '')) {
+        void client.invalidateQueries({queryKey: mesKeys.all});
+      }
+    },
+  });
+}
+
+type Resolution = (z.output<typeof resumeOrderSchema> & {action: 'RESUME'}) |
+  (z.output<ReturnType<typeof reworkOrderSchema>> & {action: 'REWORK'});
+
+export const useCreateOrder = () => useMesMutation<z.output<typeof createOrderSchema>>('orders/');
+export const useStartStep = (code: string) => useMesMutation<z.output<typeof startStepSchema>>(`orders/${code}/start-step/`);
+export const useCompleteStep = (code: string) => useMesMutation<z.output<typeof completeStepSchema>>(`orders/${code}/complete-step/`);
+export const useHoldOrder = (code: string) => useMesMutation<z.output<typeof holdOrderSchema>>(`orders/${code}/hold/`);
+export const useResolveHold = (code: string) => useMesMutation<Resolution>(`orders/${code}/resolve-hold/`);
+export const useReplenishResource = () => useMesMutation<z.output<typeof replenishResourceSchema>>('resources/replenish/');

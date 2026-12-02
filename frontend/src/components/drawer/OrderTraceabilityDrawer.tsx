@@ -1,0 +1,59 @@
+'use client';
+
+import { BadgeCheck } from 'lucide-react';
+import { Status, type OrderDetail } from '@/lib/api/types';
+import { useOrderDetail } from '@/lib/hooks/use-mes-queries';
+import { Overlay } from '@/components/ui/dialog';
+import { Badge, ictTime, QueryMessage, StatusBadge } from '@/components/ui/mes';
+import { CompleteStep, ResolveHold, StartStep } from './StepActions';
+
+function Traceability({order}: {order: OrderDetail}) {
+  const execution = order.current_execution;
+  const lots = execution?.requirements?.filter(row => row.category === 'MATERIAL' || row.category === 'PACKAGING')
+    .map(row => row.active_lot_number).filter(Boolean);
+  const forms = {
+    [Status.QUEUED]: <StartStep order={order} />,
+    [Status.IN_PROGRESS]: <CompleteStep order={order} requirements={execution?.requirements ?? []} />,
+    [Status.ON_HOLD]: <ResolveHold order={order} />,
+    [Status.DISPATCHED]: <section className="action-panel dispatched-panel">
+      <h3><BadgeCheck size={20} /> UDI Verified &amp; Dispatched</h3>
+      <strong className="mono">{order.udi_code}</strong>
+      <p>{order.hospital_code} · {order.completed_at && <time dateTime={order.completed_at}>{order.completed_at.slice(0, 10)} · {ictTime(order.completed_at)}</time>}</p>
+    </section>,
+  };
+
+  return <>
+    <ol className="drawer-progress">{order.progress.map(step =>
+      <li key={step.code} className={step.status === 'COMPLETED' ? 'verified' :
+        step.sequence_number === order.current_step.sequence_number ? 'current' : ''}
+        aria-current={step.sequence_number === order.current_step.sequence_number ? 'step' : undefined}>
+        {step.sequence_number}. {step.short_name}
+      </li>)}</ol>
+    <div className="dialog-body drawer-body">
+      <dl className="context-grid">
+        <div><dt>Active Lot / Batch</dt><dd>{lots?.join(', ') || order.active_material_lot || '—'}</dd></div>
+        <div><dt>Station</dt><dd>{execution?.station_code || 'Unassigned'}</dd></div>
+        <div><dt>Target Delivery</dt><dd><time dateTime={order.target_delivery_date}>{order.target_delivery_date}</time></dd></div>
+      </dl>
+      <div key={`${order.current_step.code}-${order.status}-${execution?.attempt_number}`}>{forms[order.status]}</div>
+      <section><h3>Immutable Audit &amp; Resource Timeline</h3>
+        <ol className="timeline">{[...order.audit_events].reverse().map(event => <li key={event.id}>
+          <div className="section-heading"><strong>{event.title}{event.step && ` · Step ${event.step.sequence_number}`}</strong><time className="mono" dateTime={event.created_at}>{ictTime(event.created_at)}</time></div>
+          <p>{event.detail}{event.operator_id && <> · <span className="mono">{event.operator_id}</span></>}</p>
+          {event.resource_summary_badge && <span className="timeline-resources mono">{event.resource_summary_badge}</span>}
+        </li>)}</ol>
+      </section>
+    </div>
+  </>;
+}
+
+export function OrderTraceabilityDrawer({code, close}: {code: string; close: () => void}) {
+  const query = useOrderDetail(code);
+  const order = query.data;
+  return <Overlay drawer close={close}
+    title={<span className="drawer-title"><span className="mono">{code}</span>{order && <StatusBadge status={order.status} />}
+      {order?.priority === 'URGENT' && <Badge tone="red">Urgent Surgery</Badge>}</span>}
+    description={order ? <>{order.implant_name} · <span className="mono">{order.case_reference}</span></> : undefined}>
+    {order ? <Traceability order={order} /> : <div className="dialog-body"><QueryMessage error={query.error} retry={() => void query.refetch()} /></div>}
+  </Overlay>;
+}
