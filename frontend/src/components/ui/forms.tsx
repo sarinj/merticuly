@@ -26,7 +26,7 @@ export function FormError({error}: {error: Error | null}) {
 interface FieldProps {
   label: string;
   error?: string;
-  hint?: string;
+  hint?: React.ReactNode;
   children: React.ReactNode;
 }
 

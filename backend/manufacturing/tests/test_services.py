@@ -63,6 +63,9 @@ def test_seed_reconciles_all_ledgers_and_is_idempotent():
         assert (resource.consumed_total, resource.reserved_quantity, resource.unreserved_available) == values
         assert resource.available_stock == values[1] + values[2]
         assert resource.consumption_logs.aggregate(total=Sum("quantity_consumed"))["total"] == values[0]
+        assert sum(lot.total_stock for lot in resource.lots.all()) == resource.total_stock
+        assert sum(lot.consumed_total for lot in resource.lots.all()) == resource.consumed_total
+        assert sum(lot.reserved_quantity for lot in resource.lots.all()) == resource.reserved_quantity
     assert StepMaterialRequirement.objects.count() == 12
     assert not StepMaterialRequirement.objects.filter(step__sequence_number__in=[1, 4]).exists()
     before = MaterialConsumptionLog.objects.count()
@@ -230,12 +233,12 @@ def test_material_free_step_requires_qa_and_writes_no_ledger(number, completed_s
     assert response.data["status"] == Status.QUEUED
     execution.refresh_from_db()
     assert execution.status == ExecutionStatus.COMPLETED and execution.qa_verified
-    assert current.audit_events.filter(event_type=Event.STEP_COMPLETED, step=execution.step).exists()
+    assert current.audit_events.get(event_type=Event.STEP_COMPLETED, step=execution.step).resource_summary_badge == ""
     assert list(Resource.objects.values_list("consumed_total", "reserved_quantity")) == before
     assert MaterialConsumptionLog.objects.count() == log_count
 
 
-def test_material_step_requires_input_and_logs_active_pack_lot():
+def test_material_step_requires_input_and_logs_the_selected_pack_lot():
     current = order(79)
     client = APIClient()
     url = f"/api/v1/orders/{current.order_code}/complete-step/"
@@ -243,7 +246,9 @@ def test_material_step_requires_input_and_logs_active_pack_lot():
     assert response.status_code == 400
     assert pool(PACK).reserved_quantity == 1
     services.replenish_stock(PACK, Decimal("4"), "LOT-SP-2604", "OP-INV-01")
-    advanced = finish(current)
+    advanced = services.complete_step(current.order_code, [
+        {"resource_code": PACK, "lot_number": "LOT-SP-2604", "actual_quantity": Decimal(1)},
+    ], "OP-ST-02", True)
     assert advanced.current_step.sequence_number == 4
     assert pool(PACK).consumed_total == 6
     assert pool(PACK).reserved_quantity == 0
@@ -284,3 +289,62 @@ def test_breakdown_reports_materials_without_merging_titanium_and_peek():
         (TI, 150, 2), (PEEK, 76, 0),
     ]
     assert rows[2]["material"][0]["reserved"] == 1
+
+
+def prepare_split_order():
+    finish(order(82), {TI: Decimal(67)})
+    assert pool(TI).unreserved_available == 20
+    services.replenish_stock(TI, Decimal(30), "LOT-TI-SPLIT", "OP-INV-01")
+    current = order(83)
+    services.start_step(current.order_code, "EOS M290 #01", "OP-AM-12")
+    return current
+
+
+def test_split_lot_deduction_reconciles_stock_and_writes_two_ledger_entries():
+    current = prepare_split_order()
+    execution = current.step_executions.get(status=Status.IN_PROGRESS)
+    assert {key: Decimal(amount) for key, amount in execution.reserved_lots[TI].items()} == {
+        "LOT-TI-26119A": 20, "LOT-TI-SPLIT": 28,
+    }
+    url = f"/api/v1/orders/{current.order_code}/complete-step/"
+    client = APIClient()
+    matches = client.get("/api/v1/orders/", {"search": "LOT-TI-SPLIT"}).data["results"]
+    assert [item["order_code"] for item in matches] == [current.order_code]
+    common = {"operator_id": "OP-AM-12", "qa_verified": True}
+    one = {"resource_code": TI, "lot_number": "LOT-TI-26119A", "actual_quantity": "20"}
+    two = {"resource_code": TI, "lot_number": "LOT-TI-SPLIT", "actual_quantity": "30"}
+    insufficient = client.post(url, {**common, "consumptions": [{**two, "actual_quantity": "50"}]}, format="json")
+    assert insufficient.status_code == 409
+    assert client.post(url, {**common, "consumptions": [one, one]}, format="json").status_code == 400
+    assert pool(TI).lots.get(lot_number="LOT-TI-SPLIT").reserved_quantity == 28
+    assert not current.consumption_logs.exists()
+
+    response = client.post(url, {**common, "consumptions": [one, two]}, format="json")
+    assert response.status_code == 200, response.data
+    assert response.data["current_step"]["sequence_number"] == 3
+    assert dict(current.consumption_logs.values_list("lot_number_snapshot", "quantity_consumed")) == {
+        "LOT-TI-26119A": 20, "LOT-TI-SPLIT": 30,
+    }
+    assert pool(TI).unreserved_available == 0
+    assert pool(TI).lots.get(lot_number="LOT-TI-SPLIT").unreserved_available == 0
+
+
+def test_rework_releases_stock_across_every_reserved_lot():
+    current = prepare_split_order()
+    services.hold_order(current.order_code, "Review printer setup", "OP-QC-03")
+    assert pool(TI).unreserved_available == 2
+    services.resolve_hold(current.order_code, "REWORK", "OP-QC-03", 1, "Repeat design")
+    assert pool(TI).unreserved_available == 50
+    assert pool(TI).lots.get(lot_number="LOT-TI-SPLIT").reserved_quantity == 0
+    assert pool(TI).lots.get(lot_number="LOT-TI-26119A").reserved_quantity == 48
+
+
+def test_inventory_breakdown_keeps_closed_lot_and_active_lot_separate():
+    response = APIClient().get("/api/v1/resources/analytics/")
+    ti = next(pool for pool in response.data["resource_pools"] if pool["code"] == TI)
+    assert ti["reserved_count"] == 2
+    active, closed = ti["lots"]
+    assert (active["lot_number"], active["consumed_total"], active["unreserved_available"]) == (
+        "LOT-TI-26119A", 45, 45,
+    )
+    assert (closed["lot_number"], closed["consumed_total"], closed["closed"]) == ("LOT-TI-26118C", 105, True)

@@ -20,8 +20,9 @@ const tabs = [
 function OrderTrace({order}: {order: Order}) {
   const deficit = order.current_execution?.requirements?.find(row => Number(row.deficit) > 0);
   const material = order.implant_category === 'CRANIAL_PEEK' ? 'PEEK' : 'Ti-6Al-4V';
-  const packagingLot = order.current_execution?.requirements?.find(row => row.category === 'PACKAGING_KIT')?.active_lot_number;
-  const trace = order.udi_code || (order.status === Status.IN_PROGRESS && packagingLot) || order.active_material_lot ||
+  const lots = order.current_execution?.requirements?.flatMap(row => Object.keys(row.reserved_lots)) ?? [];
+  const traceLot = lots.length === 1 ? lots[0] : lots.length > 1 ? `${lots.length} reserved lots` : null;
+  const trace = order.udi_code || (order.status === Status.IN_PROGRESS && [2, 5].includes(order.current_step.sequence_number) && traceLot) || order.active_material_lot ||
     (order.status === Status.QUEUED && order.current_step.sequence_number === 1 ? 'Step 1: Digital CAD' : null) ||
     (order.priority === 'URGENT' ? 'Urgent Surgery' : 'Standard Queue');
   return <>{order.implant_name}<small className={`cell-note mono ${deficit ? 'text-danger' : ''}`}>{material} · {deficit ?
@@ -30,9 +31,11 @@ function OrderTrace({order}: {order: Order}) {
 
 function OrderStage({order}: {order: Order}) {
   const execution = order.current_execution;
+  const stageColors: Record<number, string> = {1: 'muted', 2: 'text-primary', 3: 'text-violet', 4: 'text-warning', 5: 'text-success'};
+  const stageColor = order.status === Status.QUEUED ? 'muted' : order.status === Status.ON_HOLD ? 'text-warning' :
+    stageColors[order.current_step.sequence_number];
   return <>
-    <strong className={order.status === Status.DISPATCHED ? 'text-success' : order.status === Status.ON_HOLD ? 'text-warning' :
-      order.status === Status.IN_PROGRESS ? 'text-primary' : 'muted'}>
+    <strong className={stageColor}>
       Step {order.current_step.sequence_number}: {order.status === Status.DISPATCHED ? 'Completed' : order.current_step.sequence_number === 3 ? 'Post-Processing' : order.current_step.name}
     </strong>
     <small className="cell-note mono">{order.status === Status.DISPATCHED ? `Signed off · ${order.hospital_code}` : <>
@@ -86,7 +89,7 @@ export function OrdersDirectory({initialSearch}: {initialSearch: string}) {
   };
 
   return <div className="page orders-page">
-    <PageHeading title="Orders Directory" subtitle="Complete ISO 13485 manufacturing order registry across active, held, queued, and dispatched implants.">
+    <PageHeading title="Orders Directory" subtitle="Manufacturing order registry for active, held, queued, and dispatched implants.">
       {data && <small className="mono whitespace-nowrap">Showing {data.results.length} of {data.count} orders</small>}
     </PageHeading>
     <section className="panel order-filters" aria-label="Order filters">

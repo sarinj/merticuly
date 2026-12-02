@@ -1,5 +1,5 @@
 import { AllocationBar, amount, Badge } from '@/components/ui/mes';
-import { materialShortNames, type Pool } from '@/lib/api/types';
+import { materialShortNames, type InventoryPool, type Pool } from '@/lib/api/types';
 
 export function CompactPool({pool}: {pool: Pool}) {
   return <div className="compact-pool">
@@ -20,14 +20,14 @@ export function DashboardPool({pool}: {pool: Pool}) {
   </div>;
 }
 
-export function ResourcePoolCard({pool}: {pool: Pool}) {
+export function ResourcePoolCard({pool}: {pool: InventoryPool}) {
   const kit = pool.unit === 'units';
   const quantity = (value: Pool['total_stock']) => kit ? Number(value).toLocaleString('en-US') : amount(value, pool.unit);
   return <article className={`panel pool-card ${pool.low_stock ? 'low-stock' : ''}`}>
     <Badge tone={pool.low_stock ? 'red' : 'green'}>{pool.low_stock ? 'Low Stock' : 'Healthy'}</Badge>
     <h3>{pool.name}</h3>
     <div className="pool-value"><strong className="mono">{quantity(pool.unreserved_available)}</strong> <small>{kit ? 'units Avail' : 'Unreserved'}</small></div>
-    <p className="mono pool-lot">{pool.active_lot_number} · {amount(pool.total_stock, pool.unit)}</p>
+    <p className="mono pool-lot">{pool.lots.length === 1 ? pool.lots[0].lot_number : `${pool.lots.length} Lots`} · {amount(pool.total_stock, pool.unit)}{pool.lots.length !== 1 && ' Total'}</p>
     <AllocationBar pool={pool} />
     <div className="allocation-detail mono"><span>Cons: {quantity(pool.consumed_total)}</span><span>Res: {quantity(pool.reserved_quantity)}</span></div>
   </article>;

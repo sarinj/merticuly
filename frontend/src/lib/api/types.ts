@@ -40,6 +40,19 @@ export interface Pool {
   active_lot_number: string;
   low_stock: boolean;
 }
+export interface MaterialLot {
+  lot_number: string;
+  consumed_total: Quantity;
+  reserved_quantity: Quantity;
+  unreserved_available: Quantity;
+  reserved_count: number;
+  closed: boolean;
+}
+export interface InventoryPool extends Pool {
+  steps: Step[];
+  reserved_count: number;
+  lots: MaterialLot[];
+}
 export interface Requirement {
   resource_code: ResourceCode;
   name: string;
@@ -50,6 +63,8 @@ export interface Requirement {
   active_lot_number: string;
   unreserved_available: Quantity;
   deficit: Quantity;
+  reserved_lots: Record<string, string>;
+  lot_options?: {lot_number: string; deductible_quantity: Quantity; unreserved_available: Quantity}[];
 }
 export interface Execution {
   attempt_number: number;
@@ -131,7 +146,7 @@ export interface StepBreakdown {
   material: MaterialBalance[];
 }
 export interface Analytics {
-  resource_pools: Pool[];
+  resource_pools: InventoryPool[];
   step_breakdown: StepBreakdown[];
   recipe_matrix: Record<Implant, {step_sequence: number; resource_code: ResourceCode; baseline_quantity: Quantity}[]>;
 }

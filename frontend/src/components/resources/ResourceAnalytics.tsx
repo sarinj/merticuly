@@ -1,9 +1,9 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { PlusSquare, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, PlusSquare, Search } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { materialShortNames, type Filters, type LedgerRow, type Pool, type StepBreakdown } from '@/lib/api/types';
+import { type Filters, type InventoryPool, type LedgerRow, type MaterialLot, type Pool, type StepBreakdown } from '@/lib/api/types';
 import { ictTimestamp } from '@/lib/ict';
 import { useResourceAnalytics, useResourceLedger } from '@/lib/hooks/use-mes-queries';
 import { useOpenOrder } from '@/components/layout/order-overlay';
@@ -11,41 +11,56 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SelectControl } from '@/components/ui/select';
 import { DataTable, Pagination } from '@/components/ui/DataTable';
-import { AllocationLegend, amount, PageHeading, QueryMessage } from '@/components/ui/mes';
+import { AllocationLegend, amount, Badge, PageHeading, QueryMessage, stageTone } from '@/components/ui/mes';
 import { ResourcePoolCard } from './PoolAllocation';
 import { ReplenishResourceModal } from './ReplenishResourceModal';
 
-const materialFreeStages: Record<number, string> = {
-  1: 'No Physical Material (Digital CAD)',
-  4: 'No Physical Material (CMM Check)',
-};
-
-function BreakdownTotals({row, field}: {row: StepBreakdown; field: 'consumed' | 'reserved'}) {
-  const entries = row.material.filter(material => Number(material[field]) > 0);
-  const reserved = field === 'reserved';
-  const totals = entries.map(material => {
-    const name = material.unit === 'g' ? ` ${materialShortNames[material.resource_code]}` : '';
-    const count = reserved ? ` (${material.reserved_count} active)` : '';
-    return `${amount(material[field], material.unit)}${name}${count}`;
-  });
-  return <small className={`mono ${reserved && entries.length ? 'text-warning' : ''}`}>
-    {totals.join(' · ') || amount(0, row.material[0]?.unit ?? (row.step.sequence_number === 1 ? 'g' : 'units'))}
-  </small>;
+interface MaterialRow {
+  pool: InventoryPool;
+  lot?: MaterialLot;
+  children?: MaterialRow[];
 }
 
-const breakdownColumns: ColumnDef<StepBreakdown>[] = [
-  {id: 'step', header: 'Manufacturing Step', cell: ({row: {original: {step}}}) => `${step.sequence_number}. ${step.name}`},
-  {id: 'material', header: 'Consumable / Material Used', cell: ({row: {original: {material, step}}}) =>
-    <small className="muted">{material.map(item => item.name).join(' · ') || materialFreeStages[step.sequence_number] || '—'}</small>},
-  {id: 'consumed', header: 'Cumulative Consumed', cell: ({row}) => <BreakdownTotals row={row.original} field="consumed" />},
-  {id: 'reserved', header: 'Active Reserved', cell: ({row}) => <BreakdownTotals row={row.original} field="reserved" />},
+const materialColumns: ColumnDef<MaterialRow>[] = [
+  {id: 'material', header: 'Material / Lot', cell: ({row}) => {
+    const {pool, lot} = row.original;
+    if (lot) return <span className="mono material-lot-number">{lot.lot_number}</span>;
+    const Icon = row.getIsExpanded() ? ChevronDown : ChevronRight;
+    const active = pool.lots.filter(item => !item.closed).length;
+    const summary = pool.lots.length === 1 && active ? '1 Active Lot' :
+      `${pool.lots.length} ${pool.lots.length === 1 ? 'Lot' : 'Lots'} · ${active} Active`;
+    return <button type="button" className="material-expand" onClick={row.getToggleExpandedHandler()} aria-expanded={row.getIsExpanded()}>
+      <Icon size={15} aria-hidden="true" /><span>{pool.name}<small className="cell-note mono">{summary}</small></span>
+    </button>;
+  }},
+  {id: 'used', header: 'Used In / Lot Status', cell: ({row: {original: {pool, lot}}}) => lot ?
+    <Badge tone={lot.closed ? 'neutral' : 'green'}>{lot.closed ? 'Closed' : 'Active'}</Badge> :
+    <div className="material-step-badges">{pool.steps.map(step =>
+      <Badge tone={stageTone(step.sequence_number)} key={step.code}>Step {step.sequence_number} · {step.name}</Badge>)}</div>},
+  {id: 'consumed', header: 'Consumed', cell: ({row: {original: {pool, lot}}}) =>
+    <span className="mono whitespace-nowrap">{amount((lot ?? pool).consumed_total, pool.unit)}</span>},
+  {id: 'reserved', header: 'Reserved', cell: ({row: {original: {pool, lot}}}) => {
+    const balance = lot ?? pool;
+    return <span className={`mono whitespace-nowrap ${balance.reserved_count ? 'text-warning' : ''}`}>
+      {amount(balance.reserved_quantity, pool.unit)}{balance.reserved_count > 0 && ` (${balance.reserved_count} active)`}
+    </span>;
+  }},
+  {id: 'available', header: 'Available', cell: ({row: {original: {pool, lot}}}) => {
+    const label = amount((lot ?? pool).unreserved_available, pool.unit);
+    if (!lot && pool.low_stock) return <Badge tone="red">{label} · Low</Badge>;
+    return <span className={`mono whitespace-nowrap ${pool.low_stock && !lot?.closed ? 'text-danger' : !lot?.closed ? 'text-success' : ''}`}>{label}</span>;
+  }},
 ];
 
-function StepBreakdownTable({breakdown}: {breakdown: StepBreakdown[]}) {
-  return <section className="panel step-breakdown">
-    <div className="section-heading"><h2>Step-by-Step Material Consumption Breakdown</h2>
-      <small className="mono muted">Physical Stock Only</small></div>
-    <DataTable data={breakdown} columns={breakdownColumns} label="Step-by-Step Material Consumption Breakdown" />
+function MaterialBreakdownTable({pools}: {pools: InventoryPool[]}) {
+  const data = useMemo(() => pools.map(pool => ({
+    pool, children: pool.lots.map(lot => ({pool, lot})),
+  })), [pools]);
+  return <section className="material-breakdown">
+    <div className="section-heading"><h2>Material Consumption Breakdown</h2>
+      <small className="mono muted">Material-consuming steps only (Steps 2, 3 &amp; 5)</small></div>
+    <DataTable<MaterialRow> data={data} columns={materialColumns} label="Material Consumption Breakdown"
+      getSubRows={row => row.children} initialExpanded={{0: true}} />
   </section>;
 }
 
@@ -110,7 +125,7 @@ export function ResourceAnalytics() {
         <div className="section-heading"><h2>Material Pool Status ({data.resource_pools.length} Active Pools)</h2><AllocationLegend /></div>
         <div className="pool-grid">{data.resource_pools.map(pool => <ResourcePoolCard key={pool.code} pool={pool} />)}</div>
       </section>
-      <StepBreakdownTable breakdown={data.step_breakdown} />
+      <MaterialBreakdownTable pools={data.resource_pools} />
       <ResourceConsumptionLedgerTable pools={data.resource_pools} steps={data.step_breakdown} />
       {replenish && <ReplenishResourceModal pools={data.resource_pools} close={() => setReplenish(false)} />}
     </> : <QueryMessage error={query.error} retry={() => void query.refetch()} />}

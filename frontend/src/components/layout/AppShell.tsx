@@ -38,7 +38,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
       <div className="app-shell">
         <aside className="rail">
           <Link href="/" className="brand"><span className="brand-mark"><img src="/figma/mark.svg" width="20" height="20" alt="" /></span>
-            <span><strong>Meticuly</strong><small className="mono">MES · ISO<br />13485</small></span></Link>
+            <span><strong>Meticuly</strong><small className="mono">MES</small></span></Link>
           <nav aria-label="Primary navigation">{nav.map(([href, label, icon, size]) => <Link href={href} key={href}
             aria-current={pathname === href ? 'page' : undefined}>
             <span className="figma-icon nav-icon"><img src={`/figma/${icon}.svg`} width={size} height={size} alt="" /></span><span>{label}</span>

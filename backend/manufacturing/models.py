@@ -124,6 +124,30 @@ class Resource(models.Model):
         return self.available_stock - self.reserved_quantity
 
 
+class MaterialLot(models.Model):
+    resource = models.ForeignKey(Resource, on_delete=models.PROTECT, related_name="lots")
+    lot_number = models.CharField(max_length=64)
+    total_stock = quantity()
+    consumed_total = quantity(default=0)
+    reserved_quantity = quantity(default=0)
+    received_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["received_at", "pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["resource", "lot_number"], name="unique_material_lot_number"),
+            models.CheckConstraint(
+                condition=Q(total_stock__gte=F("consumed_total") + F("reserved_quantity"),
+                            consumed_total__gte=0, reserved_quantity__gte=0),
+                name="valid_material_lot_balance",
+            ),
+        ]
+
+    @property
+    def unreserved_available(self):
+        return self.total_stock - self.consumed_total - self.reserved_quantity
+
+
 class StepMaterialRequirement(models.Model):
     implant_category = models.CharField(max_length=20, choices=Implant)
     step = models.ForeignKey(WorkingStep, on_delete=models.PROTECT, related_name="requirements")
@@ -195,7 +219,8 @@ class MaterialConsumptionLog(models.Model):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["step_execution", "resource"], name="unique_execution_consumption"),
+            models.UniqueConstraint(fields=["step_execution", "resource", "lot_number_snapshot"],
+                                    name="unique_execution_lot_consumption"),
             models.CheckConstraint(condition=Q(quantity_consumed__gte=0), name="nonnegative_consumption"),
         ]
 

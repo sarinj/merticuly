@@ -47,8 +47,7 @@ function Feasibility({data, implant}: {data: Analytics; implant: Implant}) {
           .reduce((sum, row) => sum + Math.round(Number(row.baseline_quantity) * 100), 0);
         const deficit = (needed - Math.round(Number(pool.unreserved_available) * 100)) / 100;
         return <Badge tone="amber" key={code}>
-          <TriangleAlert size={13} /> Low {materialShortNames[code]} Stock: {amount(pool.unreserved_available, pool.unit)} Avail ·
-          {amount(needed / 100, pool.unit)} Needed · Replenish +{amount(deficit, pool.unit)} before Step {step}
+          <TriangleAlert size={13} /> Low {materialShortNames[code]} Stock: {amount(pool.unreserved_available, pool.unit)} Avail (Replenish +{amount(deficit, pool.unit)} before Step {step})
         </Badge>;
       })}
     </div>
@@ -70,11 +69,13 @@ export function CreateOrderModal({close}: {close: () => void}) {
     defaultValues: {case_reference: '', hospital_code: '', implant_category: 'CRANIAL_TI', target_delivery_date: '', priority: 'STANDARD'} satisfies z.input<typeof createOrderSchema>,
   });
   const implant = useWatch({control, name: 'implant_category'});
+  const caseReference = useWatch({control, name: 'case_reference'});
   return <Overlay title="Create New Manufacturing Order" wide close={close}
     description="PDPA/HIPAA anonymized intake · Enters Step 1 queue and checks Steps 1–5 material stock feasibility">
     <form className="dialog-body form-stack" onSubmit={handleSubmit(values => mutation.mutate(values, {onSuccess: close}))}>
       <div className="form-grid">
-        <Field label="Anonymized Patient / Case Ref *" error={errors.case_reference?.message}><Input placeholder="CASE-TH-4092" {...register('case_reference')} /></Field>
+        <Field label="Anonymized Patient / Case Ref *" error={errors.case_reference?.message}
+          hint={/^CASE-TH-\d{4}$/.test(caseReference) ? <span className="text-success">Valid anonymized token format</span> : undefined}><Input placeholder="CASE-TH-4092" {...register('case_reference')} /></Field>
         <Field label="Surgeon / Hospital Code *" error={errors.hospital_code?.message} hint="Authorized surgical center code"><Input placeholder="BH-NEURO-04" {...register('hospital_code')} /></Field>
         <Field label="Implant Category *" error={errors.implant_category?.message}>
           <Controller control={control} name="implant_category" render={({field, fieldState}) =>

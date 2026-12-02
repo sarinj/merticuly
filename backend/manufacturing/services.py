@@ -1,3 +1,4 @@
+from collections import defaultdict
 from decimal import Decimal
 
 from django.db import transaction
@@ -10,7 +11,7 @@ from rest_framework.exceptions import ValidationError
 from config.errors import Conflict
 from .models import (
     Event, ExecutionStatus, ManufacturingOrder, OCCUPIED, OrderAuditEvent,
-    OrderStepExecution, ResourceCategory, MaterialConsumptionLog, Resource,
+    OrderStepExecution, ResourceCategory, MaterialConsumptionLog, MaterialLot, Resource,
     ResourceReplenishmentLog, Station, Status, StepMaterialRequirement, WorkingStep,
 )
 
@@ -38,6 +39,61 @@ def lock_order(code, expected):
 
 def lock_pools(codes):
     return Resource.objects.select_for_update().filter(code__in=codes).order_by("pk")
+
+
+def lock_lots(pools):
+    result = defaultdict(list)
+    for lot in MaterialLot.objects.select_for_update().filter(resource__in=pools):
+        result[lot.resource_id].append(lot)
+    return result
+
+
+def allocate_fifo(lots, quantity, reserved=None):
+    allocation = {}
+    remaining = quantity
+    # A legacy request without lot IDs consumes its reserved amounts first.
+    if reserved:
+        for lot in lots:
+            amount = min(remaining, reserved.get(lot.lot_number, Decimal(0)))
+            if amount:
+                allocation[lot.lot_number] = amount
+                remaining -= amount
+    for lot in lots:
+        if not remaining:
+            break
+        amount = min(remaining, lot.unreserved_available)
+        if amount:
+            allocation[lot.lot_number] = allocation.get(lot.lot_number, Decimal(0)) + amount
+            remaining -= amount
+    return allocation, remaining
+
+
+def lot_deductions(pool, lots, rows, reserved):
+    if len(rows) == 1 and "lot_number" not in rows[0]:
+        allocation, shortage = allocate_fifo(lots, rows[0]["actual_quantity"], reserved)
+        if shortage:
+            raise Conflict(f"Insufficient unreserved stock for {pool.name} overage.", code="stock_deficit")
+        return allocation
+    allocation = {}
+    eligible = {lot.lot_number: lot for lot in lots}
+    for row in rows:
+        number = row.get("lot_number")
+        if number not in eligible or number in allocation:
+            raise ValidationError({"consumptions": "Select a distinct lot belonging to the material for each quantity."})
+        amount = row["actual_quantity"]
+        usable = eligible[number].unreserved_available + reserved.get(number, Decimal(0))
+        if amount > usable:
+            raise Conflict(f"Lot {number} has only {usable:g} {pool.unit} available to this step.", code="stock_deficit")
+        allocation[number] = amount
+    return allocation
+
+
+def release_lot_reservations(lots, reserved):
+    for lot in lots:
+        amount = reserved.get(lot.lot_number, Decimal(0))
+        if amount:
+            lot.reserved_quantity -= amount
+            lot.save(update_fields=["reserved_quantity"])
 
 
 def resource_summary(pools, quantities):
@@ -74,19 +130,24 @@ def start_step(order_code, station_code, operator_id, *, at=None):
         step=step, implant_category=order.implant_category,
     ).values_list("resource__code", "baseline_quantity"))
     pools = list(lock_pools(baseline))
+    lots_by_pool = lock_lots(pools)
+    snapshots = {}
     for pool in pools:
-        needed = baseline[pool.code]
-        if needed > pool.unreserved_available:
-            deficit = needed - pool.unreserved_available
+        lots = lots_by_pool[pool.pk]
+        allocation, deficit = allocate_fifo(lots, baseline[pool.code])
+        if deficit:
             raise Conflict(f"{pool.name} is short by {deficit:g} {pool.unit}.", code="stock_deficit")
-
-    for pool in pools:
+        for lot in lots:
+            if amount := allocation.get(lot.lot_number):
+                lot.reserved_quantity += amount
+                lot.save(update_fields=["reserved_quantity"])
         pool.reserved_quantity += baseline[pool.code]
         pool.save(update_fields=["reserved_quantity"])
+        snapshots[pool.code] = {number: str(amount) for number, amount in allocation.items()}
         if pool.category == ResourceCategory.RAW_BIOMATERIAL:
-            order.active_material_lot = pool.active_lot_number
+            order.active_material_lot = next(iter(allocation))
     execution.reserved_snapshot = {code: str(value) for code, value in baseline.items()}
-    execution.reserved_lots = {pool.code: pool.active_lot_number for pool in pools}
+    execution.reserved_lots = snapshots
     execution.station_code = station.code
     execution.started_at = at or timezone.now()
     execution.started_by_operator = operator_id
@@ -94,8 +155,8 @@ def start_step(order_code, station_code, operator_id, *, at=None):
     execution.save()
     order.status = Status.IN_PROGRESS
     order.save()
-    lots = ", ".join(lot for lot in execution.reserved_lots.values() if lot)
-    detail = f"Started on {station.code}." + (f" Active batch at reservation: {lots}." if lots else "")
+    lots = ", ".join(number for allocation in snapshots.values() for number in allocation)
+    detail = f"Started on {station.code}." + (f" Reserved lots: {lots}." if lots else "")
     audit(order, Event.STEP_STARTED, step, detail, operator_id, resource_summary(pools, baseline), at=execution.started_at)
     return order
 
@@ -103,37 +164,52 @@ def start_step(order_code, station_code, operator_id, *, at=None):
 @transaction.atomic
 def complete_step(order_code, consumptions, operator_id, qa_verified, *, at=None):
     if qa_verified is not True:
-        raise ValidationError({"qa_verified": "ISO 13485 verification sign-off is required."})
+        raise ValidationError({"qa_verified": "Step verification is required."})
     order, step, execution = lock_order(order_code, Status.IN_PROGRESS)
     reserved = {code: Decimal(value) for code, value in execution.reserved_snapshot.items()}
-    actual = {row["resource_code"]: row["actual_quantity"] for row in consumptions}
-    if len(actual) != len(consumptions) or actual.keys() != reserved.keys() or any(q < 0 for q in actual.values()):
-        raise ValidationError({"consumptions": "Submit one nonnegative actual quantity for each reserved resource."})
+    rows_by_code = defaultdict(list)
+    for row in consumptions:
+        rows_by_code[row["resource_code"]].append(row)
+    if rows_by_code.keys() != reserved.keys() or any(row["actual_quantity"] < 0 for row in consumptions):
+        raise ValidationError({"consumptions": "Submit nonnegative quantities for each reserved resource."})
 
     pools = list(lock_pools(reserved))
+    lots_by_pool = lock_lots(pools)
     now = at or timezone.now()
+    actual = {}
+    deductions = []
     for pool in pools:
-        amount = actual[pool.code]
-        if amount - reserved[pool.code] > pool.unreserved_available:
-            raise Conflict(f"Insufficient unreserved stock for {pool.name} overage.", code="stock_deficit")
-        lot = pool.active_lot_number
-        if pool.category == ResourceCategory.RAW_BIOMATERIAL:
-            order.active_material_lot = lot
+        lots = lots_by_pool[pool.pk]
+        reserved_lots = {number: Decimal(amount) for number, amount in execution.reserved_lots[pool.code].items()}
+        allocation = lot_deductions(pool, lots, rows_by_code[pool.code], reserved_lots)
+        release_lot_reservations(lots, reserved_lots)
+        for lot in lots:
+            if amount := allocation.get(lot.lot_number):
+                lot.consumed_total += amount
+                lot.save(update_fields=["consumed_total"])
+                MaterialConsumptionLog.objects.create(
+                    order=order, step=step, step_execution=execution, resource=pool, quantity_consumed=amount,
+                    lot_number_snapshot=lot.lot_number,
+                    station_code=execution.station_code, operator_id=operator_id, logged_at=now,
+                )
+                deductions.append(f"{amount:g} {pool.unit} from {lot.lot_number}")
+        total = sum(allocation.values(), Decimal(0))
+        if total and pool.category == ResourceCategory.RAW_BIOMATERIAL:
+            order.active_material_lot = next(number for number, amount in allocation.items() if amount)
         pool.reserved_quantity -= reserved[pool.code]
-        pool.consumed_total += amount
+        pool.consumed_total += total
         pool.save(update_fields=["reserved_quantity", "consumed_total"])
-        MaterialConsumptionLog.objects.create(
-            order=order, step=step, step_execution=execution, resource=pool, quantity_consumed=amount,
-            lot_number_snapshot=lot,
-            station_code=execution.station_code, operator_id=operator_id, logged_at=now,
-        )
+        actual[pool.code] = total
     execution.status = ExecutionStatus.COMPLETED
     execution.completed_at = now
     execution.completed_by_operator = operator_id
     execution.qa_verified = True
     execution.save()
-    audit(order, Event.STEP_COMPLETED, step, f"{step.name} verified on {execution.station_code}.",
-          operator_id, resource_summary(pools, actual) or "No physical stock consumed at this stage", at=now)
+    detail = f"{step.name} verified on {execution.station_code}."
+    if deductions:
+        detail += " Deducted " + " · ".join(deductions) + "."
+    audit(order, Event.STEP_COMPLETED, step, detail, operator_id,
+          resource_summary(pools, actual) if deductions else "", at=now)
     if step.sequence_number < 5:
         order.current_step = WorkingStep.objects.get(sequence_number=step.sequence_number + 1)
         order.status = Status.QUEUED
@@ -174,7 +250,11 @@ def resolve_hold(order_code, action, operator_id, target_step_sequence=None, rew
     elif action == "REWORK":
         if target_step_sequence is None or not 1 <= target_step_sequence < step.sequence_number:
             raise ValidationError({"target_step_sequence": "Select an earlier step."})
-        for pool in lock_pools(execution.reserved_snapshot):
+        pools = list(lock_pools(execution.reserved_snapshot))
+        lots_by_pool = lock_lots(pools)
+        for pool in pools:
+            reserved = {number: Decimal(amount) for number, amount in execution.reserved_lots[pool.code].items()}
+            release_lot_reservations(lots_by_pool[pool.pk], reserved)
             pool.reserved_quantity -= Decimal(execution.reserved_snapshot[pool.code])
             pool.save(update_fields=["reserved_quantity"])
         execution.status = ExecutionStatus.REWORKED
@@ -197,6 +277,12 @@ def replenish_stock(resource_code, quantity_added, lot_number, operator_id):
     pool = get_object_or_404(Resource.objects.select_for_update(), code=resource_code)
     if not 0 < quantity_added <= Decimal("99999999.99") - pool.total_stock:
         raise ValidationError({"quantity_added": "Quantity must be positive and fit within the pool's capacity limit."})
+    lot, created = MaterialLot.objects.select_for_update().get_or_create(
+        resource=pool, lot_number=lot_number, defaults={"total_stock": quantity_added},
+    )
+    if not created:
+        lot.total_stock += quantity_added
+        lot.save(update_fields=["total_stock"])
     pool.total_stock += quantity_added
     pool.active_lot_number = lot_number
     pool.save(update_fields=["total_stock", "active_lot_number"])

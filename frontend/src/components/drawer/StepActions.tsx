@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Controller, useForm, useWatch } from 'react-hook-form';
+import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowRight, CirclePause, LockKeyhole } from 'lucide-react';
 import type { z } from 'zod';
@@ -74,28 +74,59 @@ export function CompleteStep({order, requirements}: {order: OrderDetail; require
   const sequence = order.current_step.sequence_number;
   const final = sequence === 5;
   const mutation = useCompleteStep(order.order_code);
-  const {register, handleSubmit, formState: {errors}} = useForm<z.input<typeof completeStepSchema>, unknown, z.output<typeof completeStepSchema>>({
+  const {register, handleSubmit, control, formState: {errors}} = useForm<z.input<typeof completeStepSchema>, unknown, z.output<typeof completeStepSchema>>({
     resolver: zodResolver(completeStepSchema),
-    defaultValues: {consumptions: requirements.map(row => ({
-      resource_code: row.resource_code, actual_quantity: Number(row.reserved_quantity ?? row.baseline_quantity),
-    })), operator_id: ''},
+    defaultValues: {consumptions: requirements.flatMap(row =>
+      Object.entries(row.reserved_lots).map(([lot, quantity]) => ({
+        resource_code: row.resource_code, lot_number: lot, actual_quantity: Number(quantity),
+      }))), operator_id: ''},
   });
+  const {fields, append, remove} = useFieldArray({control, name: 'consumptions'});
+  const consumptions = useWatch({control, name: 'consumptions'});
   const materialStep = requirements.length > 0;
+  const operator = <Field label="Operator ID *" error={errors.operator_id?.message}>
+    <Input placeholder="OP-AM-12" {...register('operator_id')} />
+  </Field>;
   return <section className="action-panel">
     <div className="section-heading"><h3>{materialStep ? 'Confirm Material Consumption & Advance' : 'Verify Step & Advance'}</h3>
       <span className="mono text-primary">{final ? 'Final UDI dispatch' : `Step ${sequence} → Step ${sequence + 1}`}</span></div>
     <form className="form-stack" onSubmit={handleSubmit(values => mutation.mutate({...values, qa_verified: true}))}>
       {!materialStep && <p className="muted">No physical stock consumed at this stage</p>}
-      <div className="form-grid">
-        {requirements.map((row, index) => <Field key={row.resource_code}
-          label={`${row.category === 'RAW_BIOMATERIAL' ? materialShortNames[row.resource_code] : row.name} (${row.unit})`}
-          hint={row.active_lot_number}
+      {!materialStep && operator}
+      {fields.map((row, index) => {
+        const material = requirements.find(item => item.resource_code === row.resource_code);
+        if (!material) return null;
+        const booked = consumptions.filter(item => item.resource_code === row.resource_code);
+        const unused = material.lot_options?.find(lot => !booked.some(item => item.lot_number === lot.lot_number));
+        const options = (material.lot_options ?? []).map(lot => ({
+          value: lot.lot_number,
+          label: `${lot.lot_number} (${amount(lot.deductible_quantity, material.unit)} usable)`,
+          disabled: consumptions.some((item, position) => position !== index &&
+            item.resource_code === row.resource_code && item.lot_number === lot.lot_number),
+        }));
+        const first = index === 0;
+        const lotLabel = fields.length === 1 ? 'Material Lot #' : `Material Lot #${index + 1}`;
+        const lot = <Field label={lotLabel} error={errors.consumptions?.[index]?.lot_number?.message}>
+          <Controller control={control} name={`consumptions.${index}.lot_number`} render={({field, fieldState}) =>
+            <SelectControl aria-label={lotLabel} aria-invalid={fieldState.invalid} placeholder="Select a material lot"
+              options={options} value={field.value} onValueChange={field.onChange} onBlur={field.onBlur} ref={field.ref} />} />
+        </Field>;
+        const name = material.category === 'RAW_BIOMATERIAL' ? materialShortNames[material.resource_code] : material.name;
+        const quantity = <Field label={`${name} Consumed (${material.unit})${fields.length > 1 ? ` · Lot ${index + 1}` : ''}`}
           error={errors.consumptions?.[index]?.actual_quantity?.message}>
           <Input type="hidden" {...register(`consumptions.${index}.resource_code`)} />
           <Input type="number" min="0" step="0.01" {...register(`consumptions.${index}.actual_quantity`)} />
-        </Field>)}
-        <Field label="Operator ID *" error={errors.operator_id?.message}><Input placeholder="OP-AM-12" {...register('operator_id')} /></Field>
-      </div>
+        </Field>;
+        return <div className="lot-entry" key={row.id}>
+          <div className="form-grid">{lot}{first ? operator : quantity}</div>
+          {first ? <div className="lot-quantity">
+            {unused && <button type="button" className="text-link split-lot" onClick={() => {
+              append({resource_code: material.resource_code, lot_number: unused.lot_number, actual_quantity: ''}, {focusName: `consumptions.${fields.length}.actual_quantity`});
+            }}>{fields.length === 1 ? '+ Split Across Second Lot' : '+ Add Another Lot'}</button>}
+            {quantity}
+          </div> : <button type="button" className="text-link lot-remove" onClick={() => remove(index)}>Remove lot {index + 1}</button>}
+        </div>;
+      })}
       <small className="muted">Confirming records the step as verified by this operator.</small>
       <FormError error={mutation.error} />
       <Button type="submit" disabled={mutation.isPending || hold}>

@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from manufacturing import services
 from manufacturing.models import (
-    Implant, ManufacturingOrder, Priority, Resource, ResourceCategory, ResourceCode,
+    Implant, ManufacturingOrder, MaterialLot, Priority, Resource, ResourceCategory, ResourceCode,
     Station, Status, StepMaterialRequirement, WorkingStep,
 )
 
@@ -86,6 +86,14 @@ class Command(BaseCommand):
             )
             for code, category, unit, total, threshold, lot in POOLS
         }
+        received = timezone.now() - timedelta(days=7)
+        for pool in pools.values():
+            opening = 105 if pool.code == ResourceCode.TI_POWDER else 0
+            if opening:
+                MaterialLot.objects.create(resource=pool, lot_number="LOT-TI-26118C",
+                                           total_stock=opening, received_at=received - timedelta(days=1))
+            MaterialLot.objects.create(resource=pool, lot_number=pool.active_lot_number,
+                                       total_stock=pool.total_stock - opening, received_at=received)
         matrix = recipes()
         StepMaterialRequirement.objects.bulk_create([
             StepMaterialRequirement(implant_category=implant, step=steps[sequence], resource=pools[code],

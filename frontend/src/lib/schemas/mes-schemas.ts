@@ -17,7 +17,7 @@ export const startStepSchema = z.object({
   operator_id,
 });
 export const completeStepSchema = z.object({
-  consumptions: z.array(z.object({resource_code: z.enum(resourceCodes), actual_quantity: quantity})),
+  consumptions: z.array(z.object({resource_code: z.enum(resourceCodes), lot_number: z.string().min(1, "Select a material lot").max(64), actual_quantity: quantity})),
   operator_id,
 });
 export const holdOrderSchema = z.object({

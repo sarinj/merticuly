@@ -1,6 +1,6 @@
 'use client';
 
-import { flexRender, getCoreRowModel, useReactTable, type ColumnDef, type OnChangeFn, type SortingState } from '@tanstack/react-table';
+import { flexRender, getCoreRowModel, getExpandedRowModel, useReactTable, type ColumnDef, type ExpandedState, type OnChangeFn, type SortingState } from '@tanstack/react-table';
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { Button } from './button';
 
@@ -11,11 +11,15 @@ interface DataTableProps<T> {
   sorting?: SortingState;
   onSortingChange?: OnChangeFn<SortingState>;
   empty?: string;
+  getSubRows?: (row: T) => T[] | undefined;
+  initialExpanded?: ExpandedState;
 }
 
-export function DataTable<T>({data, columns, label, sorting, onSortingChange, empty = 'No matching records.'}: DataTableProps<T>) {
+export function DataTable<T>({data, columns, label, sorting, onSortingChange, empty = 'No matching records.', getSubRows, initialExpanded}: DataTableProps<T>) {
   const table = useReactTable({
-    data, columns, getCoreRowModel: getCoreRowModel(),
+    data, columns, getCoreRowModel: getCoreRowModel(), getSubRows,
+    getExpandedRowModel: getSubRows ? getExpandedRowModel() : undefined,
+    initialState: {expanded: initialExpanded ?? {}},
     enableSorting: Boolean(onSortingChange), enableSortingRemoval: true,
     manualSorting: true, state: {sorting}, onSortingChange,
   });
@@ -30,7 +34,7 @@ export function DataTable<T>({data, columns, label, sorting, onSortingChange, em
       </th>;
     })}</tr>)}</thead>
     <tbody>{table.getRowModel().rows.length ? table.getRowModel().rows.map(row =>
-      <tr key={row.id}>{row.getVisibleCells().map(cell =>
+      <tr key={row.id} className={row.depth ? "table-child-row" : undefined}>{row.getVisibleCells().map(cell =>
         <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}</tr>) :
       <tr><td colSpan={columns.length} className="empty">{empty}</td></tr>}
     </tbody>

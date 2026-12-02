@@ -1,12 +1,13 @@
 from django.core.paginator import Paginator
-from django.db.models import Count, Exists, F, OuterRef, Q
+from django.db.models import Count, Exists, F, OuterRef, Q, TextField
+from django.db.models.functions import Cast
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers as fields
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import selectors, serializers, services
-from .models import Implant, Priority, MaterialConsumptionLog, Resource, ResourceCode, Status
+from .models import Implant, MaterialConsumptionLog, OCCUPIED, OrderStepExecution, Priority, Resource, ResourceCode, Status
 
 
 class PageFilters(fields.Serializer):
@@ -65,9 +66,12 @@ class OrdersView(APIView):
                 queryset = queryset.filter(**{key: filters[key]})
         if search := filters.get("search"):
             historical = MaterialConsumptionLog.objects.filter(order_id=OuterRef("pk"), lot_number_snapshot__icontains=search)
+            reserved = OrderStepExecution.objects.filter(order_id=OuterRef("pk"), status__in=OCCUPIED).annotate(
+                lots_text=Cast("reserved_lots", TextField()),
+            ).filter(lots_text__icontains=search)
             queryset = queryset.filter(Q(order_code__icontains=search) | Q(case_reference__icontains=search) |
                                        Q(active_material_lot__icontains=search) | Q(udi_code__icontains=search) |
-                                       Q(Exists(historical)))
+                                       Q(Exists(historical)) | Q(Exists(reserved)))
         counts = {row["status"]: row["total"] for row in queryset.order_by().values("status").annotate(total=Count("pk"))}
         if status := filters.get("status"):
             queryset = queryset.filter(status=status)

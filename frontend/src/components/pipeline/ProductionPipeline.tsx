@@ -6,7 +6,7 @@ import { usePipeline } from '@/lib/hooks/use-mes-queries';
 import { useOpenOrder } from '@/components/layout/order-overlay';
 import { CompactPool } from '@/components/resources/PoolAllocation';
 import { Button } from '@/components/ui/button';
-import { AllocationLegend, amount, Badge, Elapsed, PageHeading, QueryMessage } from '@/components/ui/mes';
+import { AllocationLegend, amount, Badge, Elapsed, PageHeading, QueryMessage, stageTone } from '@/components/ui/mes';
 
 function Alerts({data}: {data: Pipeline}) {
   const occupied = data.steps.flatMap(step => step.active_orders);
@@ -47,15 +47,14 @@ function PipelineOrder({order}: {order: Order}) {
   const locked = requirements.some(row => Number(row.deficit) > 0);
   return <article className={`pipeline-order ${hold ? 'held' : ''} ${queued ? 'queued' : ''} ${locked ? 'locked' : ''}`}>
     <div className="section-heading">
-      <Badge tone={hold ? 'amber' : queued ? 'neutral' : 'blue'}>{queued ? 'Queued' : <span className="mono">{execution?.station_code}</span>}</Badge>
+      <Badge tone={hold ? 'amber' : queued ? 'neutral' : stageTone(order.current_step.sequence_number)}>{queued ? 'Queued' : <span className="mono">{execution?.station_code}</span>}</Badge>
       <small className={order.overdue ? 'text-danger' : 'muted'}>{order.overdue && 'Overdue · '}<Elapsed order={order} /></small>
     </div>
     <div className="pipeline-order-id"><button className="order-link mono" onClick={() => open(order.order_code)}>{order.order_code}</button> · {implantShort[order.implant_category]}</div>
     <div className="resource-pills">
       {order.priority === 'URGENT' && <Badge tone="red">Urgent</Badge>}
       {hold && execution?.hold_reason && <Badge tone="amber">{execution.hold_reason}</Badge>}
-      {!requirements.length && <span>{order.current_step.sequence_number === 1
-        ? 'No Material · Digital CAD' : 'No Material · CMM Check'}</span>}
+      {queued && !requirements.length && <span>Step {order.current_step.sequence_number}: {order.current_step.sequence_number === 1 ? 'Digital CAD' : 'CMM Check'}</span>}
       {requirements.map(row => <span className={Number(row.deficit) > 0 ? 'deficit' : undefined} key={row.resource_code}>
         {Number(row.deficit) > 0 && 'Needs '}{row.unit === 'units' ? Number(row.reserved_quantity ?? row.baseline_quantity) : amount(row.reserved_quantity ?? row.baseline_quantity, row.unit)} {row.resource_code === 'TI_POWDER' && Number(row.deficit) > 0 ? 'Ti' : materialShortNames[row.resource_code]}{!queued && ' Reserved'}
         {Number(row.deficit) > 0 && ` (−${amount(row.deficit, row.unit)} Deficit)`}
@@ -70,7 +69,7 @@ function PipelineOrder({order}: {order: Order}) {
 function StepColumn({step, bottleneck, last}: {step: FloorStep; bottleneck: boolean; last: boolean}) {
   return <section id={step.code} className={`panel step-column ${bottleneck ? 'bottleneck' : ''}`}>
     <header><h2>{step.sequence_number}. {step.sequence_number === 3 ? 'Post-Processing' : step.name}</h2>
-      <small className={`mono ${bottleneck ? 'text-danger' : step.hold_count ? 'text-warning' : 'text-success'}`}>
+      <small className={`mono ${bottleneck ? 'text-danger' : step.hold_count ? 'text-warning' : step.sequence_number === 3 ? 'text-violet' : step.sequence_number === 1 ? 'muted' : 'text-success'}`}>
         {step.occupied_stations.length} / {step.max_concurrent_capacity} Stations {step.hold_count ? 'Occupied' : 'Active'}
       </small>
       <div><Badge tone={bottleneck ? 'red' : step.hold_count ? 'amber' : 'neutral'}>

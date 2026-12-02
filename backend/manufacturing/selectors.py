@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from .models import (
     ExecutionStatus, ManufacturingOrder, OCCUPIED, OrderAuditEvent, OrderStepExecution,
-    Priority, MaterialConsumptionLog, Resource, Status, StepMaterialRequirement, WorkingStep,
+    Priority, MaterialConsumptionLog, MaterialLot, Resource, Status, StepMaterialRequirement, WorkingStep,
 )
 
 
@@ -63,6 +63,7 @@ def requirements(order, recipes, pools, execution):
             "baseline_quantity": needed,
             "reserved_quantity": Decimal(reserved) if reserved is not None else None,
             "active_lot_number": pool.active_lot_number,
+            "reserved_lots": (execution.reserved_lots.get(code, {}) if code in reserved_snapshot else {}),
             "unreserved_available": pool.unreserved_available,
             "deficit": max(Decimal("0"), needed - pool.unreserved_available) if order.status == Status.QUEUED else Decimal("0"),
         })
@@ -160,6 +161,20 @@ def order_detail(order):
     steps = steps_with_stations()
     pools = {pool.code: pool for pool in Resource.objects.all()}
     payload = order_data(order, recipes=recipes_by_step(), pools=pools)
+    requirements_data = (payload["current_execution"] or {}).get("requirements", [])
+    options = defaultdict(list)
+    for lot in MaterialLot.objects.filter(resource__code__in=[row["resource_code"] for row in requirements_data]).select_related("resource"):
+        options[lot.resource.code].append(lot)
+    for row in requirements_data:
+        row["lot_options"] = []
+        for lot in options[row["resource_code"]]:
+            reserved = Decimal(row["reserved_lots"].get(lot.lot_number, "0"))
+            usable = reserved + lot.unreserved_available
+            if usable:
+                row["lot_options"].append({
+                    "lot_number": lot.lot_number, "deductible_quantity": usable,
+                    "unreserved_available": lot.unreserved_available,
+                })
     occupied = set(OrderStepExecution.objects.filter(
         step_id=order.current_step_id, status__in=OCCUPIED).values_list("station_code", flat=True))
     current = next(step for step in steps if step.pk == order.current_step_id)
@@ -172,7 +187,10 @@ def order_detail(order):
                       step.sequence_number <= current.sequence_number else None} for step in steps],
         "audit_events": [{
             "id": event.pk, "event_type": event.event_type, "operator_id": event.operator_id, "title": event.title,
-            "detail": event.detail, "resource_summary_badge": event.resource_summary_badge, "created_at": event.created_at,
+            "detail": event.detail,
+            "resource_summary_badge": "" if event.resource_summary_badge == "No physical stock consumed at this stage"
+            else event.resource_summary_badge,
+            "created_at": event.created_at,
             "step": step_data(event.step) if event.step else None,
         } for event in events],
     }
@@ -180,13 +198,18 @@ def order_detail(order):
 
 def analytics():
     steps = list(WorkingStep.objects.all())
-    pools = list(Resource.objects.all())
+    pools = list(Resource.objects.prefetch_related("lots"))
     consumed = defaultdict(Decimal)
     reserved = defaultdict(Decimal)
     reservations = defaultdict(int)
+    lot_reservations = defaultdict(int)
     for row in MaterialConsumptionLog.objects.values("step_id", "resource__code").annotate(total=Sum("quantity_consumed")):
         consumed[row["step_id"], row["resource__code"]] = row["total"]
-    for step_id, snapshot in OrderStepExecution.objects.filter(status__in=OCCUPIED).values_list("step_id", "reserved_snapshot"):
+    active = OrderStepExecution.objects.filter(status__in=OCCUPIED).values_list("step_id", "reserved_snapshot", "reserved_lots")
+    for step_id, snapshot, allocations in active:
+        for code, lots in allocations.items():
+            for number in lots:
+                lot_reservations[code, number] += 1
         for code, value in snapshot.items():
             reserved[step_id, code] += Decimal(value)
             reservations[step_id, code] += 1
@@ -195,14 +218,26 @@ def analytics():
         "step__sequence_number", "resource_id")
     matrix = defaultdict(list)
     materials_by_step = defaultdict(set)
+    steps_by_material = defaultdict(dict)
     for row in recipe_rows:
         materials_by_step[row.step_id].add(row.resource.code)
+        steps_by_material[row.resource.code][row.step_id] = step_data(row.step)
         matrix[row.implant_category].append({
             "step_sequence": row.step.sequence_number, "resource_code": row.resource.code,
             "baseline_quantity": row.baseline_quantity,
         })
     return {
-        "resource_pools": [pool_data(pool) for pool in pools],
+        "resource_pools": [{
+            **pool_data(pool),
+            "steps": list(steps_by_material[pool.code].values()),
+            "reserved_count": sum(count for (_, code), count in reservations.items() if code == pool.code),
+            "lots": [{
+                "lot_number": lot.lot_number, "consumed_total": lot.consumed_total,
+                "reserved_quantity": lot.reserved_quantity, "unreserved_available": lot.unreserved_available,
+                "reserved_count": lot_reservations[pool.code, lot.lot_number],
+                "closed": lot.total_stock == lot.consumed_total,
+            } for lot in reversed(pool.lots.all())],
+        } for pool in pools],
         "step_breakdown": [{
             "step": step_data(step),
             "material": [

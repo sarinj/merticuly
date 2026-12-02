@@ -10,7 +10,7 @@ import { useOpenOrder } from '@/components/layout/order-overlay';
 import { DashboardPool } from '@/components/resources/PoolAllocation';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/DataTable';
-import { actionLabel, amount, Badge, Elapsed, PageHeading, QueryMessage } from '@/components/ui/mes';
+import { actionLabel, amount, Badge, Elapsed, PageHeading, QueryMessage, stageTone } from '@/components/ui/mes';
 
 function Metrics({data}: {data: Dashboard}) {
   const pools = data.active_reservations_summary;
@@ -63,7 +63,7 @@ function DashboardLiveOrdersTable({orders}: {orders: Order[]}) {
     {accessorKey: 'case_reference', header: 'Case Ref', cell: ({row}) => <small className="mono whitespace-nowrap">{row.original.case_reference}</small>},
     {accessorKey: 'implant_name', header: 'Implant Category'},
     {id: 'stage', header: 'Current Step', cell: ({row: {original: order}}) => <Badge tone={order.status === Status.ON_HOLD ? 'amber' :
-      order.status === Status.QUEUED ? 'neutral' : order.current_step.sequence_number === 5 ? 'green' : 'blue'}>
+      order.status === Status.QUEUED ? 'neutral' : stageTone(order.current_step.sequence_number)}>
       Step {order.current_step.sequence_number} · {order.status === Status.QUEUED ? 'Queued' : order.current_step.short_name}{order.status === Status.ON_HOLD && ' Hold'}
     </Badge>},
     {accessorKey: 'priority', header: 'Priority', cell: ({row}) => <Badge tone={row.original.priority === 'URGENT' ? 'red' : 'neutral'}>{row.original.priority === 'URGENT' ? 'Urgent' : 'Standard'}</Badge>},
@@ -85,8 +85,8 @@ export function DashboardOverview() {
   const data = query.data;
   return <div className="page dashboard-page">
     <PageHeading title="Executive & Shop-Floor Overview"
-      subtitle={data ? `End-to-end ISO 13485 traceability across ${data.active_count + data.dispatched_count} manufacturing orders and discrete material allocation.` :
-        'ISO 13485 manufacturing traceability and material allocation.'} />
+      subtitle={data ? `End-to-end traceability across ${data.active_count + data.dispatched_count} manufacturing orders and discrete material allocation.` :
+        'Manufacturing traceability and material allocation.'} />
     {data ? <>
       <Metrics data={data} />
       <CapacityStrip steps={data.steps} />

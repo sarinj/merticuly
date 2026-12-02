@@ -11,7 +11,7 @@ import { CompleteStep, ResolveHold, StartStep } from './StepActions';
 function Traceability({order}: {order: OrderDetail}) {
   const execution = order.current_execution;
   const completed = order.completed_at ? ictTimestamp(order.completed_at) : null;
-  const lots = execution?.requirements?.map(row => row.active_lot_number).filter(Boolean);
+  const lots = execution?.requirements?.flatMap(row => Object.keys(row.reserved_lots));
   const forms = {
     [Status.QUEUED]: <StartStep order={order} />,
     [Status.IN_PROGRESS]: <CompleteStep order={order} requirements={execution?.requirements ?? []} />,
@@ -32,7 +32,7 @@ function Traceability({order}: {order: OrderDetail}) {
       </li>)}</ol>
     <div className="dialog-body drawer-body">
       <dl className="context-grid">
-        <div><dt>Active Lot / Batch</dt><dd>{lots?.join(', ') || order.active_material_lot || '—'}</dd></div>
+        <div><dt>Reserved Lot / Batch</dt><dd>{lots?.join(', ') || order.active_material_lot || '—'}</dd></div>
         <div><dt>Station</dt><dd>{execution?.station_code || 'Unassigned'}</dd></div>
         <div><dt>Target Delivery</dt><dd><time dateTime={order.target_delivery_date}>{order.target_delivery_date}</time></dd></div>
       </dl>

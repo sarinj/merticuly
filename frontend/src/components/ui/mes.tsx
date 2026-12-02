@@ -11,6 +11,9 @@ export const statusStyles: Record<Status, {label: string; tone: string}> = {
   [Status.DISPATCHED]: {label: 'Dispatched', tone: 'green'},
 };
 
+const stageTones: Record<number, string> = {1: 'neutral', 2: 'blue', 3: 'violet', 4: 'amber', 5: 'green'};
+export const stageTone = (sequence: number) => stageTones[sequence] ?? 'neutral';
+
 export function actionLabel(order: Order) {
   if (order.status === Status.IN_PROGRESS) return order.current_step.sequence_number === 5 ? 'Dispatch UDI' : 'Advance Step';
   if (order.status === Status.ON_HOLD) return 'Resolve Hold';

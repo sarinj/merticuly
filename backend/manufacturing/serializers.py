@@ -22,6 +22,7 @@ class StartStepSerializer(OperatorSerializer):
 
 
 class ConsumptionSerializer(serializers.Serializer):
+    lot_number = serializers.CharField(max_length=64, required=False)
     resource_code = serializers.ChoiceField(choices=ResourceCode)
     actual_quantity = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"))
 
@@ -32,7 +33,7 @@ class CompleteStepSerializer(OperatorSerializer):
 
     def validate_qa_verified(self, value):
         if self.initial_data.get("qa_verified") is not True:
-            raise serializers.ValidationError("ISO 13485 verification sign-off is required.")
+            raise serializers.ValidationError("Step verification is required.")
         return value
 
 
