@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowRight, CirclePause, LockKeyhole } from 'lucide-react';
+import { ArrowRight, CirclePause, LockKeyhole, Plus, X } from 'lucide-react';
 import type { z } from 'zod';
 import { materialShortNames, type OrderDetail, type Requirement } from '@/lib/api/types';
 import { useCompleteStep, useHoldOrder, useResolveHold, useStartStep } from '@/lib/hooks/use-mes-mutations';
@@ -92,44 +92,63 @@ export function CompleteStep({order, requirements}: {order: OrderDetail; require
       <span className="mono text-primary">{final ? 'Final UDI dispatch' : `Step ${sequence} → Step ${sequence + 1}`}</span></div>
     <form className="form-stack" onSubmit={handleSubmit(values => mutation.mutate({...values, qa_verified: true}))}>
       {!materialStep && <p className="muted">No physical stock consumed at this stage</p>}
-      {!materialStep && operator}
-      {fields.map((row, index) => {
-        const material = requirements.find(item => item.resource_code === row.resource_code);
-        if (!material) return null;
-        const booked = consumptions.filter(item => item.resource_code === row.resource_code);
+      {materialStep ? <div className="form-grid">
+        {operator}
+        <Field label="Required Material">
+          <Input readOnly value={requirements.map(material =>
+            `${amount(material.reserved_quantity ?? material.baseline_quantity, material.unit)} ${materialShortNames[material.resource_code]}`).join(' · ')} />
+        </Field>
+      </div> : operator}
+      {requirements.map(material => {
+        const rows = fields.flatMap((row, index) => row.resource_code === material.resource_code ? [{row, index}] : []);
+        const booked = consumptions.filter(item => item.resource_code === material.resource_code);
         const unused = material.lot_options?.find(lot => !booked.some(item => item.lot_number === lot.lot_number));
-        const options = (material.lot_options ?? []).map(lot => ({
-          value: lot.lot_number,
-          label: `${lot.lot_number} (${amount(lot.deductible_quantity, material.unit)} usable)`,
-          disabled: consumptions.some((item, position) => position !== index &&
-            item.resource_code === row.resource_code && item.lot_number === lot.lot_number),
-        }));
-        const first = index === 0;
-        const lotLabel = fields.length === 1 ? 'Material Lot #' : `Material Lot #${index + 1}`;
-        const lot = <Field label={lotLabel} error={errors.consumptions?.[index]?.lot_number?.message}>
-          <Controller control={control} name={`consumptions.${index}.lot_number`} render={({field, fieldState}) =>
-            <SelectControl aria-label={lotLabel} aria-invalid={fieldState.invalid} placeholder="Select a material lot"
-              options={options} value={field.value} onValueChange={field.onChange} onBlur={field.onBlur} ref={field.ref} />} />
-        </Field>;
-        const name = material.category === 'RAW_BIOMATERIAL' ? materialShortNames[material.resource_code] : material.name;
-        const quantity = <Field label={`${name} Consumed (${material.unit})${fields.length > 1 ? ` · Lot ${index + 1}` : ''}`}
-          error={errors.consumptions?.[index]?.actual_quantity?.message}>
-          <Input type="hidden" {...register(`consumptions.${index}.resource_code`)} />
-          <Input type="number" min="0" step="0.01" {...register(`consumptions.${index}.actual_quantity`)} />
-        </Field>;
-        return <div className="lot-entry" key={row.id}>
-          <div className="form-grid">{lot}{first ? operator : quantity}</div>
-          {first ? <div className="lot-quantity">
-            {unused && <button type="button" className="text-link split-lot" onClick={() => {
-              append({resource_code: material.resource_code, lot_number: unused.lot_number, actual_quantity: ''}, {focusName: `consumptions.${fields.length}.actual_quantity`});
-            }}>{fields.length === 1 ? '+ Split Across Second Lot' : '+ Add Another Lot'}</button>}
-            {quantity}
-          </div> : <button type="button" className="text-link lot-remove" onClick={() => remove(index)}>Remove lot {index + 1}</button>}
-        </div>;
+        const required = Number(material.reserved_quantity ?? material.baseline_quantity);
+        const allocated = booked.reduce((sum, entry) => sum + Math.round(Number(entry.actual_quantity || 0) * 100), 0) / 100;
+        return <fieldset className="lot-allocations" key={material.resource_code} aria-label={`${material.name} lot allocations`}>
+          <div className="section-heading">
+            <h4>Material Lot Allocations *</h4>
+            <button type="button" className="text-link" disabled={!unused} onClick={() => {
+              if (unused) append({resource_code: material.resource_code, lot_number: unused.lot_number, actual_quantity: ''},
+                {focusName: `consumptions.${fields.length}.actual_quantity`});
+            }}><Plus size={14} />Add Lot</button>
+          </div>
+          {rows.map(({row, index}, position) => {
+            const label = `Material Lot #${position + 1}`;
+            const options = (material.lot_options ?? []).map(lot => ({
+              value: lot.lot_number,
+              label: `${lot.lot_number} (${amount(lot.deductible_quantity, material.unit)} usable)`,
+              disabled: consumptions.some((item, other) => other !== index &&
+                item.resource_code === row.resource_code && item.lot_number === lot.lot_number),
+            }));
+            return <div className="lot-allocation-row" key={row.id}>
+              <Field label="" error={errors.consumptions?.[index]?.lot_number?.message}>
+                <Controller control={control} name={`consumptions.${index}.lot_number`} render={({field, fieldState}) =>
+                  <SelectControl aria-label={label} aria-invalid={fieldState.invalid} placeholder="Select a material lot"
+                    options={options} value={field.value} onValueChange={field.onChange} onBlur={field.onBlur} ref={field.ref} />} />
+              </Field>
+              <Field label="" error={errors.consumptions?.[index]?.actual_quantity?.message}>
+                <Input type="hidden" {...register(`consumptions.${index}.resource_code`)} />
+                <span className="lot-allocation-quantity">
+                  <Input aria-label={`Quantity for lot ${position + 1} (${material.unit})`} type="number"
+                    min="0" step="0.01" {...register(`consumptions.${index}.actual_quantity`)} />
+                  <small aria-hidden="true">{material.unit}</small>
+                </span>
+              </Field>
+              <button type="button" className="lot-allocation-remove" aria-label={`Remove lot ${position + 1}`}
+                disabled={rows.length === 1} onClick={() => remove(index)}><X size={14} /></button>
+            </div>;
+          })}
+          <div className="lot-allocation-total" aria-live="polite">
+            <span>Total Allocated ({rows.length} {rows.length === 1 ? 'lot' : 'lots'})</span>
+            <strong className={`mono ${allocated === required ? 'text-success' : 'text-warning'}`}>
+              {amount(allocated, material.unit)} / {amount(required, material.unit)}
+            </strong>
+          </div>
+        </fieldset>;
       })}
-      <small className="muted">Confirming records the step as verified by this operator.</small>
       <FormError error={mutation.error} />
-      <Button type="submit" disabled={mutation.isPending || hold}>
+      <Button type="submit" disabled={mutation.isPending || hold} aria-description="Records operator verification">
         {final ? 'Confirm Consumption & Generate UDI' : materialStep ? 'Confirm Consumption & Advance' : 'Confirm QA & Advance'} <ArrowRight size={16} />
       </Button>
     </form>

@@ -4,9 +4,8 @@ import { ArrowRight, ChevronRight, FlaskConical, Layers, TriangleAlert } from 'l
 import { materialShortNames, Status, type FloorStep, type Order, type Pipeline } from '@/lib/api/types';
 import { usePipeline } from '@/lib/hooks/use-mes-queries';
 import { useOpenOrder } from '@/components/layout/order-overlay';
-import { CompactPool } from '@/components/resources/PoolAllocation';
 import { Button } from '@/components/ui/button';
-import { AllocationLegend, amount, Badge, Elapsed, PageHeading, QueryMessage, stageTone } from '@/components/ui/mes';
+import { amount, Badge, Elapsed, PageHeading, QueryMessage, stageTone } from '@/components/ui/mes';
 
 function Alerts({data}: {data: Pipeline}) {
   const occupied = data.steps.flatMap(step => step.active_orders);
@@ -93,9 +92,6 @@ export function ProductionPipeline() {
     <PageHeading title="Sequential Production Pipeline" subtitle="Live station slots, queued orders, and bottleneck alerts across Steps 1–5." />
     {data ? <>
       <Alerts data={data} />
-      <section className="panel compact-allocation"><div className="section-heading"><h2>Live Material Pool Allocation</h2><AllocationLegend /></div>
-        <div className="compact-grid">{data.resource_pools.map(pool => <CompactPool key={pool.code} pool={pool} />)}</div>
-      </section>
       <div className="board" aria-label="Sequential process board">{data.steps.map((step, index) =>
         <StepColumn key={step.code} step={step} bottleneck={data.bottleneck_alerts.includes(step.sequence_number)} last={index === data.steps.length - 1} />)}</div>
     </> : <QueryMessage error={query.error} retry={() => void query.refetch()} />}

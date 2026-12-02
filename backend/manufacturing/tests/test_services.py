@@ -327,6 +327,12 @@ def test_split_lot_deduction_reconciles_stock_and_writes_two_ledger_entries():
     }
     assert pool(TI).unreserved_available == 0
     assert pool(TI).lots.get(lot_number="LOT-TI-SPLIT").unreserved_available == 0
+    for number, index in (("LOT-TI-26119A", 1), ("LOT-TI-SPLIT", 2)):
+        entries = client.get("/api/v1/resources/ledger/", {"search": number, "page_size": 1}).data["results"]
+        assert len(entries) == 1 and entries[0]["order_code"] == current.order_code
+        assert (entries[0]["split_index"], entries[0]["split_count"]) == (index, 2)
+    assert entries[0]["lot_closed"] is True
+
 
 
 def test_rework_releases_stock_across_every_reserved_lot():

@@ -258,4 +258,5 @@ def ledger_data(log):
         "resource_code": log.resource.code, "resource_name": log.resource.name, "unit": log.resource.unit,
         "quantity_consumed": log.quantity_consumed, "station_code": log.station_code,
         "lot_number_snapshot": log.lot_number_snapshot, "operator_id": log.operator_id,
+        "split_index": log.split_index, "split_count": log.split_count, "lot_closed": log.lot_closed,
     }

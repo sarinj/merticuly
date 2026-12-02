@@ -95,7 +95,7 @@ export interface Order {
 export interface OrderDetail extends Order {
   stations: {code: string; occupied: boolean}[];
   progress: (Step & {status: Status | 'COMPLETED' | 'REWORKED' | null})[];
-  audit_events: {id: number; step: Step | null; title: string; detail: string; operator_id: string; resource_summary_badge: string; created_at: string}[];
+  audit_events: {id: number; event_type: string; step: Step | null; title: string; detail: string; operator_id: string; resource_summary_badge: string; created_at: string}[];
 }
 export interface FloorStep extends Step {
   occupied_stations: string[];
@@ -160,5 +160,8 @@ export interface LedgerRow {
   station_code: string;
   unit: Unit;
   quantity_consumed: Quantity;
+  split_index: number;
+  split_count: number;
+  lot_closed: boolean;
   operator_id: string;
 }

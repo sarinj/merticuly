@@ -1,13 +1,13 @@
 from django.core.paginator import Paginator
-from django.db.models import Count, Exists, F, OuterRef, Q, TextField
-from django.db.models.functions import Cast
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, TextField
+from django.db.models.functions import Cast, Coalesce
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers as fields
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import selectors, serializers, services
-from .models import Implant, MaterialConsumptionLog, OCCUPIED, OrderStepExecution, Priority, Resource, ResourceCode, Status
+from .models import Implant, MaterialConsumptionLog, MaterialLot, OCCUPIED, OrderStepExecution, Priority, Resource, ResourceCode, Status
 
 
 class PageFilters(fields.Serializer):
@@ -122,7 +122,19 @@ class AnalyticsView(APIView):
 class LedgerView(APIView):
     def get(self, request):
         filters = validate(LedgerFilters, request.query_params)
-        queryset = MaterialConsumptionLog.objects.select_related("order", "step", "resource")
+        siblings = MaterialConsumptionLog.objects.filter(
+            step_execution_id=OuterRef("step_execution_id"), resource_id=OuterRef("resource_id"),
+        ).order_by()
+        split_count = siblings.values("step_execution_id").annotate(count=Count("pk")).values("count")
+        prior_count = siblings.filter(pk__lt=OuterRef("pk")).values("step_execution_id").annotate(count=Count("pk")).values("count")
+        closed_lot = MaterialLot.objects.filter(
+            resource_id=OuterRef("resource_id"), lot_number=OuterRef("lot_number_snapshot"),
+            total_stock=F("consumed_total"),
+        )
+        queryset = MaterialConsumptionLog.objects.select_related("order", "step", "resource").annotate(
+            split_count=Subquery(split_count), split_index=Coalesce(Subquery(prior_count), 0) + 1,
+            lot_closed=Exists(closed_lot),
+        )
         if step := filters.get("step"):
             queryset = queryset.filter(step__sequence_number=step)
         if resource := filters.get("resource"):

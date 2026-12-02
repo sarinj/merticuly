@@ -78,31 +78,35 @@ function ResourceConsumptionLedgerTable({pools, steps}: {pools: Pool[]; steps: S
   const columns = useMemo<ColumnDef<LedgerRow>[]>(() => [
     {accessorKey: 'logged_at', header: 'Timestamp', cell: ({row}) => {
       const timestamp = ictTimestamp(row.original.logged_at);
-      return <time className="mono whitespace-nowrap" dateTime={row.original.logged_at} title="Bangkok time (UTC+7)">
-        {timestamp.time}<small className="cell-note">{timestamp.date}</small>
+      return <time className="mono whitespace-nowrap" dateTime={row.original.logged_at}
+        title={`${timestamp.date} ${timestamp.time} Bangkok time (UTC+7)`}>
+        {timestamp.time}
       </time>;
     }},
     {accessorKey: 'order_code', header: 'Order ID', cell: ({row}) => <button className="order-link mono" onClick={() => open(row.original.order_code)}>{row.original.order_code}</button>},
     {id: 'step', header: 'Step', cell: ({row: {original: {step}}}) => `Step ${step.sequence_number} · ${step.short_name}`},
     {accessorKey: 'resource_name', header: 'Material & Lot #', cell: ({row: {original: item}}) =>
-      <small className="mono">{item.resource_name} · {item.lot_number_snapshot || item.station_code}
-        {item.lot_number_snapshot && item.lot_number_snapshot !== item.station_code && <span className="cell-note">{item.station_code}</span>}</small>},
+      <div className="ledger-material"><small className="mono">{item.resource_name} · {item.lot_number_snapshot || item.station_code}</small>
+        {(item.split_count > 1 || item.lot_closed) && <Badge>
+          {[item.split_count > 1 ? `Split ${item.split_index}/${item.split_count}` : '', item.lot_closed ? 'Lot Closed' : ''].filter(Boolean).join(' · ')}
+        </Badge>}</div>},
     {accessorKey: 'quantity_consumed', header: 'Quantity Deducted', cell: ({row}) => <span className="mono whitespace-nowrap">{Number(row.original.quantity_consumed) > 0 ? '−' : ''}{amount(row.original.quantity_consumed, row.original.unit)}</span>},
     {accessorKey: 'operator_id', header: 'Operator ID', cell: ({row}) => <small className="mono">{row.original.operator_id}</small>},
   ], [open]);
 
   return <section aria-busy={query.isFetching}>
-    <div className="section-heading ledger-heading"><h2>Material Consumption Ledger</h2>
+    <div className="section-heading ledger-heading"><div className="ledger-title"><h2>Material Consumption Ledger</h2>
+      {query.data && <Badge><span className="mono">{query.data.count} {query.data.count === 1 ? 'entry' : 'entries'}</span></Badge>}</div>
       <div className="ledger-filters">
-        <label className="search-field"><Search size={15} /><Input type="search" aria-label="Search consumption ledger" placeholder="Search ledger" value={search} maxLength={100}
+        <label className="search-field"><Search size={15} /><Input type="search" aria-label="Search consumption ledger" placeholder="Order ID or Lot #…" value={search} maxLength={100}
           onChange={event => {setSearch(event.target.value); setPage(1);}} /></label>
+        <SelectControl aria-label="Filter ledger by resource" value={resource || 'all'}
+          onValueChange={value => {setResource(value === 'all' ? '' : value); setPage(1);}}
+          options={[{value: 'all', label: 'All Materials'}, ...pools.map(pool => ({value: pool.code, label: pool.name}))]} />
         <SelectControl aria-label="Filter ledger by step" value={step || 'all'}
           onValueChange={value => {setStep(value === 'all' ? '' : value); setPage(1);}}
           options={[{value: 'all', label: 'All Steps'}, ...steps.map(({step: stage}) =>
             ({value: String(stage.sequence_number), label: `Step ${stage.sequence_number}`}))]} />
-        <SelectControl aria-label="Filter ledger by resource" value={resource || 'all'}
-          onValueChange={value => {setResource(value === 'all' ? '' : value); setPage(1);}}
-          options={[{value: 'all', label: 'All Resources'}, ...pools.map(pool => ({value: pool.code, label: pool.name}))]} />
       </div>
     </div>
     {query.data ? <>
