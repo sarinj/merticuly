@@ -13,9 +13,14 @@ import { DataTable } from '@/components/ui/DataTable';
 import { actionLabel, amount, Badge, Elapsed, PageHeading, QueryMessage } from '@/components/ui/mes';
 
 function Metrics({data}: {data: Dashboard}) {
-  const titanium = data.active_reservations_summary.find(row => row.code === 'ti-6al-4v');
-  const machine = data.active_reservations_summary.find(row => row.code === 'machine-hours');
-  const labor = data.active_reservations_summary.find(row => row.code === 'specialist-labor');
+  const pools = data.active_reservations_summary;
+  const rawMaterials = pools.filter(pool => pool.unit === 'g');
+  const rawSummary = rawMaterials.filter(pool => Number(pool.reserved_quantity) > 0).map(pool =>
+    `${amount(pool.reserved_quantity, pool.unit)} ${pool.code === 'TI_POWDER' ? 'Ti' : 'PEEK'}`);
+  const kits = pools.filter(pool => pool.unit === 'units').reduce((total, pool) => total + Number(pool.reserved_quantity), 0);
+  const reservationSummary = [...rawSummary, `${kits} ${kits === 1 ? 'Kit' : 'Kits'}`].join(' · ');
+  const availability = rawMaterials.map(pool =>
+    `${amount(pool.unreserved_available, pool.unit)} ${pool.code === 'TI_POWDER' ? 'Ti Unreserved' : 'PEEK Avail'}`).join(' · ');
   const largestStage = Math.max(...data.stage_counts, 1);
   const verified = data.dispatched_count ? Math.round(data.udi_verified_count / data.dispatched_count * 100) : 0;
   return <section className="metrics-grid" aria-label="Manufacturing KPIs">
@@ -24,9 +29,9 @@ function Metrics({data}: {data: Dashboard}) {
     <article className="panel metric"><div className="section-heading"><h3>Orders by Stage</h3><small className="mono">S1–S5</small></div>
       <div className="stage-chart" aria-label="Orders by stage">{data.stage_counts.map((count, index) => <div key={index} title={`Step ${index + 1}: ${count}`}>
         <div><i style={{height: `${count / largestStage * 100}%`}} /></div><small className="mono">{count}</small></div>)}</div></article>
-    <article className="panel metric reservations"><div className="section-heading"><h3>Active Step Reservations</h3><Archive size={16} className="text-primary" /></div>
-      <div><strong className="mono">{titanium ? `${amount(titanium.reserved_quantity, titanium.unit)} Ti` : '—'} · {machine ? amount(machine.reserved_quantity, machine.unit) : '—'}</strong>
-        <small className="mono">{titanium && `${amount(titanium.unreserved_available, titanium.unit)} Ti Unreserved`}{labor && ` · ${amount(labor.reserved_quantity, labor.unit)} Labor Res`}</small></div></article>
+    <article className="panel metric reservations"><div className="section-heading"><h3>Active Material Reservations</h3><Archive size={16} className="text-primary" /></div>
+      <div><strong className="mono">{reservationSummary}</strong><small className="mono">{availability}</small></div>
+    </article>
     <article className="panel metric"><div className="section-heading"><h3>Completed &amp; Dispatched</h3><BadgeCheck size={16} className="text-success" /></div>
       <div className="metric-bottom"><strong>{data.dispatched_count}</strong><Badge tone="green">{verified}% UDI Verified</Badge></div></article>
   </section>;
@@ -80,15 +85,15 @@ export function DashboardOverview() {
   const data = query.data;
   return <div className="page dashboard-page">
     <PageHeading title="Executive & Shop-Floor Overview"
-      subtitle={data ? `End-to-end ISO 13485 traceability across ${data.active_count + data.dispatched_count} manufacturing orders and discrete step resource allocation.` :
-        'ISO 13485 manufacturing traceability and step resource allocation.'} />
+      subtitle={data ? `End-to-end ISO 13485 traceability across ${data.active_count + data.dispatched_count} manufacturing orders and discrete material allocation.` :
+        'ISO 13485 manufacturing traceability and material allocation.'} />
     {data ? <>
       <Metrics data={data} />
       <CapacityStrip steps={data.steps} />
       <div className="dashboard-split">
         <DashboardLiveOrdersTable orders={data.active_orders} />
         <section className="panel dashboard-allocation"><div className="section-heading">
-          <div><h2>Resource Pool Allocation</h2><p className="muted">Consumed · Reserved · Unreserved</p></div>
+          <div><h2>Material Pool Allocation</h2><p className="muted">Consumed · Reserved · Unreserved</p></div>
           <Link href="/resources" className="text-link">Analytics</Link></div>
           {data.resource_pools.map(pool => <DashboardPool key={pool.code} pool={pool} />)}
         </section>

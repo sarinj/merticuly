@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from .models import Implant, Priority
+from .models import Implant, Priority, ResourceCode
 
 
 class CreateOrderSerializer(serializers.Serializer):
@@ -22,12 +22,12 @@ class StartStepSerializer(OperatorSerializer):
 
 
 class ConsumptionSerializer(serializers.Serializer):
-    resource_code = serializers.SlugField(max_length=50)
+    resource_code = serializers.ChoiceField(choices=ResourceCode)
     actual_quantity = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"))
 
 
 class CompleteStepSerializer(OperatorSerializer):
-    consumptions = ConsumptionSerializer(many=True, allow_empty=False)
+    consumptions = ConsumptionSerializer(many=True, allow_empty=True)
     qa_verified = serializers.BooleanField()
 
     def validate_qa_verified(self, value):
@@ -55,6 +55,6 @@ class ResolveHoldSerializer(OperatorSerializer):
 
 
 class ReplenishSerializer(OperatorSerializer):
-    resource_code = serializers.SlugField(max_length=50)
+    resource_code = serializers.ChoiceField(choices=ResourceCode)
     quantity_added = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal(".01"))
     lot_number = serializers.CharField(min_length=4, max_length=64)

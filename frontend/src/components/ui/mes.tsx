@@ -18,22 +18,19 @@ export function actionLabel(order: Order) {
   return 'View Audit';
 }
 
-export function Badge({children, tone = 'neutral', dot}: {children: React.ReactNode; tone?: string; dot?: boolean}) {
-  return <span className={`badge badge-${tone}`}>{dot && <i />}{children}</span>;
+export function Badge({children, tone = 'neutral'}: {children: React.ReactNode; tone?: string}) {
+  return <span className={`badge badge-${tone}`}>{children}</span>;
 }
 
-export function StatusBadge({status, dot}: {status: Status; dot?: boolean}) {
+export function StatusBadge({status}: {status: Status}) {
   const {label, tone} = statusStyles[status];
-  return <Badge tone={tone} dot={dot}>{label}</Badge>;
+  return <Badge tone={tone}>{label}</Badge>;
 }
 
 export function amount(value: Quantity, unit: Unit) {
   const number = Number(value);
-  return `${number.toLocaleString('en-US', {minimumFractionDigits: unit === 'hrs' ? 1 : 0, maximumFractionDigits: 2})}${unit === 'hrs' ? 'h' : unit === 'units' ? (number === 1 ? ' unit' : ' units') : unit}`;
+  return `${number.toLocaleString('en-US', {maximumFractionDigits: 2})}${unit === 'units' ? (number === 1 ? ' unit' : ' units') : unit}`;
 }
-
-const timeFormatter = new Intl.DateTimeFormat('en-GB', {timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hour12: false});
-export const ictTime = (value: string) => `${timeFormatter.format(new Date(value))} ICT`;
 
 const minute = () => Math.floor(Date.now() / 60000);
 const serverMinute = () => 0;
@@ -72,11 +69,11 @@ export function QueryMessage({error, retry}: {error: Error | null; retry: () => 
 
 export function AllocationBar({pool}: {pool: Pool}) {
   const segments = [
-    ['consumed', pool.consumed_quantity], ['reserved', pool.reserved_quantity], ['available', pool.unreserved_available],
+    ['consumed', pool.consumed_total], ['reserved', pool.reserved_quantity], ['available', pool.unreserved_available],
   ] as const;
   return <div className="allocation" role="img" aria-label={segments.map(([key, quantity]) => `${amount(quantity, pool.unit)} ${key}`).join(', ')}>
     {segments.map(([key, quantity]) =>
-      <span className={key} key={key} style={{width: `${pool.total_capacity ? Number(quantity) / Number(pool.total_capacity) * 100 : 0}%`}} />)}
+      <span className={key} key={key} style={{width: `${pool.total_stock ? Number(quantity) / Number(pool.total_stock) * 100 : 0}%`}} />)}
   </div>;
 }
 

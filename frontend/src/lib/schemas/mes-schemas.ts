@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { resourceCodes } from '@/lib/api/types';
 
 const operator_id = z.string().regex(/^OP-[A-Z]+-\d{2}$/, 'Use operator format e.g. OP-ENG-04').max(32);
 const quantity = z.union([z.number(), z.string().trim().min(1, 'Enter a quantity')])
@@ -16,9 +17,8 @@ export const startStepSchema = z.object({
   operator_id,
 });
 export const completeStepSchema = z.object({
-  consumptions: z.array(z.object({resource_code: z.string(), actual_quantity: quantity})).min(1),
+  consumptions: z.array(z.object({resource_code: z.enum(resourceCodes), actual_quantity: quantity})),
   operator_id,
-  qa_verified: z.literal(true, {error: 'ISO 13485 verification sign-off is required'}),
 });
 export const holdOrderSchema = z.object({
   hold_reason: z.string().trim().min(5, 'Specify dimensional or QA hold reason').max(240), operator_id,
@@ -30,7 +30,7 @@ export const reworkOrderSchema = (currentStep: number) => z.object({
   operator_id,
 });
 export const replenishResourceSchema = z.object({
-  resource_code: z.string().min(1, 'Select a resource'),
+  resource_code: z.enum(resourceCodes, {error: 'Select a resource'}),
   quantity_added: quantity.refine(value => value > 0, 'Quantity must be greater than 0'),
   lot_number: z.string().trim().min(4, 'Batch / Lot # is required').max(64), operator_id,
 });

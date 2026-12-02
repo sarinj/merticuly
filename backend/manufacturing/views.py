@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import selectors, serializers, services
-from .models import Implant, Priority, ResourceConsumptionLog, ResourcePool, Status
+from .models import Implant, Priority, MaterialConsumptionLog, Resource, ResourceCode, Status
 
 
 class PageFilters(fields.Serializer):
@@ -28,7 +28,7 @@ class OrderFilters(PageFilters):
 
 
 class LedgerFilters(PageFilters):
-    resource = fields.SlugField(max_length=50, required=False)
+    resource = fields.ChoiceField(choices=ResourceCode, required=False)
 
 
 def validate(serializer_class, data):
@@ -64,7 +64,7 @@ class OrdersView(APIView):
             if key in filters:
                 queryset = queryset.filter(**{key: filters[key]})
         if search := filters.get("search"):
-            historical = ResourceConsumptionLog.objects.filter(order_id=OuterRef("pk"), lot_number_snapshot__icontains=search)
+            historical = MaterialConsumptionLog.objects.filter(order_id=OuterRef("pk"), lot_number_snapshot__icontains=search)
             queryset = queryset.filter(Q(order_code__icontains=search) | Q(case_reference__icontains=search) |
                                        Q(active_material_lot__icontains=search) | Q(udi_code__icontains=search) |
                                        Q(Exists(historical)))
@@ -74,7 +74,7 @@ class OrdersView(APIView):
         default = ("current_step__sequence_number", F("completed_at").desc(nulls_first=True), "id")
         ordering = (filters["ordering"], "id") if "ordering" in filters else default
         recipes = selectors.recipes_by_step()
-        pools = {pool.code: pool for pool in ResourcePool.objects.all()}
+        pools = {pool.code: pool for pool in Resource.objects.all()}
         return Response({
             **paginate(queryset.order_by(*ordering), filters, lambda order: selectors.order_data(order, recipes=recipes, pools=pools)),
             "facets": {"all": sum(counts.values()), "in_progress": counts.get(Status.IN_PROGRESS, 0),
@@ -118,7 +118,7 @@ class AnalyticsView(APIView):
 class LedgerView(APIView):
     def get(self, request):
         filters = validate(LedgerFilters, request.query_params)
-        queryset = ResourceConsumptionLog.objects.select_related("order", "step", "resource")
+        queryset = MaterialConsumptionLog.objects.select_related("order", "step", "resource")
         if step := filters.get("step"):
             queryset = queryset.filter(step__sequence_number=step)
         if resource := filters.get("resource"):
@@ -132,5 +132,5 @@ class LedgerView(APIView):
 
 class ReplenishView(APIView):
     def post(self, request):
-        pool = services.replenish_resource(**validate(serializers.ReplenishSerializer, request.data))
+        pool = services.replenish_stock(**validate(serializers.ReplenishSerializer, request.data))
         return Response(selectors.pool_data(pool), status=201)

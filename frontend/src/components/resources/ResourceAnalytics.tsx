@@ -3,33 +3,49 @@
 import { useMemo, useState } from 'react';
 import { PlusSquare, Search } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
-import type { Balance, Filters, LedgerRow, Pool, StepBreakdown } from '@/lib/api/types';
+import { materialShortNames, type Filters, type LedgerRow, type Pool, type StepBreakdown } from '@/lib/api/types';
+import { ictTimestamp } from '@/lib/ict';
 import { useResourceAnalytics, useResourceLedger } from '@/lib/hooks/use-mes-queries';
 import { useOpenOrder } from '@/components/layout/order-overlay';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SelectControl } from '@/components/ui/select';
 import { DataTable, Pagination } from '@/components/ui/DataTable';
-import { AllocationLegend, amount, ictTime, PageHeading, QueryMessage } from '@/components/ui/mes';
+import { AllocationLegend, amount, PageHeading, QueryMessage } from '@/components/ui/mes';
 import { ResourcePoolCard } from './PoolAllocation';
 import { ReplenishResourceModal } from './ReplenishResourceModal';
 
-function BreakdownBalance({balance}: {balance: Balance}) {
-  return <small className="mono">{amount(balance.consumed, balance.unit)} Cons · {amount(balance.reserved, balance.unit)} Res</small>;
+const materialFreeStages: Record<number, string> = {
+  1: 'No Physical Material (Digital CAD)',
+  4: 'No Physical Material (CMM Check)',
+};
+
+function BreakdownTotals({row, field}: {row: StepBreakdown; field: 'consumed' | 'reserved'}) {
+  const entries = row.material.filter(material => Number(material[field]) > 0);
+  const reserved = field === 'reserved';
+  const totals = entries.map(material => {
+    const name = material.unit === 'g' ? ` ${materialShortNames[material.resource_code]}` : '';
+    const count = reserved ? ` (${material.reserved_count} active)` : '';
+    return `${amount(material[field], material.unit)}${name}${count}`;
+  });
+  return <small className={`mono ${reserved && entries.length ? 'text-warning' : ''}`}>
+    {totals.join(' · ') || amount(0, row.material[0]?.unit ?? (row.step.sequence_number === 1 ? 'g' : 'units'))}
+  </small>;
 }
 
 const breakdownColumns: ColumnDef<StepBreakdown>[] = [
   {id: 'step', header: 'Manufacturing Step', cell: ({row: {original: {step}}}) => `${step.sequence_number}. ${step.name}`},
-  {id: 'material', header: 'Material (g / units)', cell: ({row}) => row.original.material.map(balance =>
-    <div key={balance.unit}><BreakdownBalance balance={balance} /></div>)},
-  {id: 'machine', header: 'Machine (hrs)', cell: ({row}) => <BreakdownBalance balance={row.original.machine_hrs} />},
-  {id: 'labor', header: 'Labor (hrs)', cell: ({row}) => <BreakdownBalance balance={row.original.labor_hrs} />},
+  {id: 'material', header: 'Consumable / Material Used', cell: ({row: {original: {material, step}}}) =>
+    <small className="muted">{material.map(item => item.name).join(' · ') || materialFreeStages[step.sequence_number] || '—'}</small>},
+  {id: 'consumed', header: 'Cumulative Consumed', cell: ({row}) => <BreakdownTotals row={row.original} field="consumed" />},
+  {id: 'reserved', header: 'Active Reserved', cell: ({row}) => <BreakdownTotals row={row.original} field="reserved" />},
 ];
 
 function StepBreakdownTable({breakdown}: {breakdown: StepBreakdown[]}) {
   return <section className="panel step-breakdown">
-    <div className="section-heading"><h2>Step-by-Step Resource Consumption Breakdown</h2><small className="mono muted">Unit-Consistent Step Totals (Consumed + Reserved)</small></div>
-    <DataTable data={breakdown} columns={breakdownColumns} label="Step-by-Step Resource Consumption Breakdown" />
+    <div className="section-heading"><h2>Step-by-Step Material Consumption Breakdown</h2>
+      <small className="mono muted">Physical Stock Only</small></div>
+    <DataTable data={breakdown} columns={breakdownColumns} label="Step-by-Step Material Consumption Breakdown" />
   </section>;
 }
 
@@ -45,11 +61,15 @@ function ResourceConsumptionLedgerTable({pools, steps}: {pools: Pool[]; steps: S
   const query = useResourceLedger(filters);
   const open = useOpenOrder();
   const columns = useMemo<ColumnDef<LedgerRow>[]>(() => [
-    {accessorKey: 'logged_at', header: 'Timestamp', cell: ({row}) => <time className="mono whitespace-nowrap" dateTime={row.original.logged_at}
-      title={row.original.logged_at}>{ictTime(row.original.logged_at)}<small className="cell-note">{row.original.logged_at.slice(0, 10)}</small></time>},
+    {accessorKey: 'logged_at', header: 'Timestamp', cell: ({row}) => {
+      const timestamp = ictTimestamp(row.original.logged_at);
+      return <time className="mono whitespace-nowrap" dateTime={row.original.logged_at} title="Bangkok time (UTC+7)">
+        {timestamp.time}<small className="cell-note">{timestamp.date}</small>
+      </time>;
+    }},
     {accessorKey: 'order_code', header: 'Order ID', cell: ({row}) => <button className="order-link mono" onClick={() => open(row.original.order_code)}>{row.original.order_code}</button>},
     {id: 'step', header: 'Step', cell: ({row: {original: {step}}}) => `Step ${step.sequence_number} · ${step.short_name}`},
-    {accessorKey: 'resource_name', header: 'Resource & Lot # / Station', cell: ({row: {original: item}}) =>
+    {accessorKey: 'resource_name', header: 'Material & Lot #', cell: ({row: {original: item}}) =>
       <small className="mono">{item.resource_name} · {item.lot_number_snapshot || item.station_code}
         {item.lot_number_snapshot && item.lot_number_snapshot !== item.station_code && <span className="cell-note">{item.station_code}</span>}</small>},
     {accessorKey: 'quantity_consumed', header: 'Quantity Deducted', cell: ({row}) => <span className="mono whitespace-nowrap">{Number(row.original.quantity_consumed) > 0 ? '−' : ''}{amount(row.original.quantity_consumed, row.original.unit)}</span>},
@@ -57,7 +77,7 @@ function ResourceConsumptionLedgerTable({pools, steps}: {pools: Pool[]; steps: S
   ], [open]);
 
   return <section aria-busy={query.isFetching}>
-    <div className="section-heading ledger-heading"><h2>ISO 13485 Atomic Consumption Ledger</h2>
+    <div className="section-heading ledger-heading"><h2>Material Consumption Ledger</h2>
       <div className="ledger-filters">
         <label className="search-field"><Search size={15} /><Input type="search" aria-label="Search consumption ledger" placeholder="Search ledger" value={search} maxLength={100}
           onChange={event => {setSearch(event.target.value); setPage(1);}} /></label>
@@ -71,7 +91,7 @@ function ResourceConsumptionLedgerTable({pools, steps}: {pools: Pool[]; steps: S
       </div>
     </div>
     {query.data ? <>
-      <DataTable data={query.data.results} columns={columns} label="Atomic Consumption Ledger" />
+      <DataTable data={query.data.results} columns={columns} label="Material Consumption Ledger" />
       <Pagination page={query.data.page} pageCount={query.data.page_count} count={query.data.count} busy={query.isPlaceholderData} onPage={setPage} />
     </> : <QueryMessage error={query.error} retry={() => void query.refetch()} />}
   </section>;
@@ -82,12 +102,12 @@ export function ResourceAnalytics() {
   const query = useResourceAnalytics();
   const data = query.data;
   return <div className="page resources-page">
-    <PageHeading title="Resource & Inventory Monitor" subtitle="Discrete material lots, machine hours, labor hours, and UDI packaging kit reservations across Steps 1–5.">
+    <PageHeading title="Resource & Inventory Monitor" subtitle="Discrete biomaterial lots, sterilization consumables, and UDI packaging kit reservations across Steps 1–5.">
       <Button variant="outline" className="text-primary" disabled={!data?.resource_pools.length} onClick={() => setReplenish(true)}><PlusSquare size={16} />Replenish Stock</Button>
     </PageHeading>
     {data ? <>
       <section>
-        <div className="section-heading"><h2>Resource Pool Status ({data.resource_pools.length} Active Pools)</h2><AllocationLegend /></div>
+        <div className="section-heading"><h2>Material Pool Status ({data.resource_pools.length} Active Pools)</h2><AllocationLegend /></div>
         <div className="pool-grid">{data.resource_pools.map(pool => <ResourcePoolCard key={pool.code} pool={pool} />)}</div>
       </section>
       <StepBreakdownTable breakdown={data.step_breakdown} />

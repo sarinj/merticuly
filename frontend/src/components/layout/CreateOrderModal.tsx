@@ -2,9 +2,9 @@
 
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CircleCheck, CirclePlus } from 'lucide-react';
+import { CircleCheck, CirclePlus, TriangleAlert } from 'lucide-react';
 import type { z } from 'zod';
-import { implants, type Analytics, type Implant } from '@/lib/api/types';
+import { implants, materialShortNames, type Analytics, type Implant, type Pool, type ResourceCode } from '@/lib/api/types';
 import { useResourceAnalytics } from '@/lib/hooks/use-mes-queries';
 import { useCreateOrder } from '@/lib/hooks/use-mes-mutations';
 import { createOrderSchema } from '@/lib/schemas/mes-schemas';
@@ -19,10 +19,14 @@ import { amount, Badge, QueryMessage } from '@/components/ui/mes';
 
 const implantOptions = Object.entries(implants).map(([value, label]) => ({value, label}));
 
+const categoryLabels: Record<Pool['category'], string> = {
+  RAW_BIOMATERIAL: 'Raw Biomaterial', STERILE_CONSUMABLE: 'Sterilization Consumable', PACKAGING_KIT: 'Packaging Consumable',
+};
+
 function Feasibility({data, implant}: {data: Analytics; implant: Implant}) {
   const rows = data.recipe_matrix[implant] ?? [];
-  const totals = new Map<string, number>();
-  const firstShortStep = new Map<string, number>();
+  const totals = new Map<ResourceCode, number>();
+  const firstShortStep = new Map<ResourceCode, number>();
   const pools = new Map(data.resource_pools.map(pool => [pool.code, pool]));
   for (const row of rows) {
     const total = (totals.get(row.resource_code) ?? 0) + Math.round(Number(row.baseline_quantity) * 100);
@@ -32,20 +36,29 @@ function Feasibility({data, implant}: {data: Analytics; implant: Implant}) {
       firstShortStep.set(row.resource_code, row.step_sequence);
     }
   }
-  return <section className="estimate">
-    <div className="section-heading"><h3>Estimated Resource Allocation (Steps 1–5)</h3>
-      {firstShortStep.size ? <Badge tone="amber">Low Stock Warning</Badge> :
-        <Badge tone="green"><CircleCheck size={13} /> Sufficient Stock Available</Badge>}
+  return <section className="estimate material-estimate">
+    <h3>Estimated Material Allocation (Steps 1–5)</h3>
+    <div className="estimate-feasibility" aria-live="polite">
+      {!firstShortStep.size && <Badge tone="green"><CircleCheck size={13} /> Sufficient Stock Available</Badge>}
+      {[...firstShortStep].map(([code, step]) => {
+        const pool = pools.get(code);
+        if (!pool) return null;
+        const needed = rows.filter(row => row.resource_code === code && row.step_sequence <= step)
+          .reduce((sum, row) => sum + Math.round(Number(row.baseline_quantity) * 100), 0);
+        const deficit = (needed - Math.round(Number(pool.unreserved_available) * 100)) / 100;
+        return <Badge tone="amber" key={code}>
+          <TriangleAlert size={13} /> Low {materialShortNames[code]} Stock: {amount(pool.unreserved_available, pool.unit)} Avail ·
+          {amount(needed / 100, pool.unit)} Needed · Replenish +{amount(deficit, pool.unit)} before Step {step}
+        </Badge>;
+      })}
     </div>
-    <div className="estimate-values">{data.resource_pools.filter(pool => totals.has(pool.code)).map(pool =>
-      <div key={pool.code}><small>{pool.name}</small><strong className="mono">{amount((totals.get(pool.code) ?? 0) / 100, pool.unit)}</strong></div>)}</div>
-    {[...firstShortStep].map(([code, step]) => {
-      const pool = pools.get(code);
-      if (!pool) return null;
-      const required = rows.filter(row => row.resource_code === code && row.step_sequence <= step)
-        .reduce((sum, row) => sum + Math.round(Number(row.baseline_quantity) * 100), 0) / 100;
-      return <p className="text-warning" key={code}>Low Stock Warning: By Step {step}, {amount(required, pool.unit)} {pool.name} needed ({amount(pool.unreserved_available, pool.unit)} available)</p>;
-    })}
+    <div className="estimate-values">{data.resource_pools.filter(pool => totals.has(pool.code)).map(pool => {
+      const quantity = (totals.get(pool.code) ?? 0) / 100;
+      return <div key={pool.code}><small>{categoryLabels[pool.category]}</small>
+        <strong className="mono">{pool.unit === 'g'
+          ? `${amount(quantity, pool.unit)} ${materialShortNames[pool.code]}`
+          : `${quantity} ${pool.name}`}</strong></div>;
+    })}</div>
   </section>;
 }
 
@@ -58,7 +71,7 @@ export function CreateOrderModal({close}: {close: () => void}) {
   });
   const implant = useWatch({control, name: 'implant_category'});
   return <Overlay title="Create New Manufacturing Order" wide close={close}
-    description="PDPA/HIPAA anonymized intake · Enters Step 1 queue and checks Steps 1–5 baseline stock feasibility">
+    description="PDPA/HIPAA anonymized intake · Enters Step 1 queue and checks Steps 1–5 material stock feasibility">
     <form className="dialog-body form-stack" onSubmit={handleSubmit(values => mutation.mutate(values, {onSuccess: close}))}>
       <div className="form-grid">
         <Field label="Anonymized Patient / Case Ref *" error={errors.case_reference?.message}><Input placeholder="CASE-TH-4092" {...register('case_reference')} /></Field>

@@ -4,13 +4,14 @@ import { BadgeCheck } from 'lucide-react';
 import { Status, type OrderDetail } from '@/lib/api/types';
 import { useOrderDetail } from '@/lib/hooks/use-mes-queries';
 import { Overlay } from '@/components/ui/dialog';
-import { Badge, ictTime, QueryMessage, StatusBadge } from '@/components/ui/mes';
+import { ictTimestamp } from '@/lib/ict';
+import { Badge, QueryMessage, StatusBadge } from '@/components/ui/mes';
 import { CompleteStep, ResolveHold, StartStep } from './StepActions';
 
 function Traceability({order}: {order: OrderDetail}) {
   const execution = order.current_execution;
-  const lots = execution?.requirements?.filter(row => row.category === 'MATERIAL' || row.category === 'PACKAGING')
-    .map(row => row.active_lot_number).filter(Boolean);
+  const completed = order.completed_at ? ictTimestamp(order.completed_at) : null;
+  const lots = execution?.requirements?.map(row => row.active_lot_number).filter(Boolean);
   const forms = {
     [Status.QUEUED]: <StartStep order={order} />,
     [Status.IN_PROGRESS]: <CompleteStep order={order} requirements={execution?.requirements ?? []} />,
@@ -18,7 +19,7 @@ function Traceability({order}: {order: OrderDetail}) {
     [Status.DISPATCHED]: <section className="action-panel dispatched-panel">
       <h3><BadgeCheck size={20} /> UDI Verified &amp; Dispatched</h3>
       <strong className="mono">{order.udi_code}</strong>
-      <p>{order.hospital_code} · {order.completed_at && <time dateTime={order.completed_at}>{order.completed_at.slice(0, 10)} · {ictTime(order.completed_at)}</time>}</p>
+      <p>{order.hospital_code} · {completed && <time dateTime={order.completed_at ?? undefined} title="Bangkok time (UTC+7)">{completed.date} · {completed.time}</time>}</p>
     </section>,
   };
 
@@ -36,9 +37,9 @@ function Traceability({order}: {order: OrderDetail}) {
         <div><dt>Target Delivery</dt><dd><time dateTime={order.target_delivery_date}>{order.target_delivery_date}</time></dd></div>
       </dl>
       <div key={`${order.current_step.code}-${order.status}-${execution?.attempt_number}`}>{forms[order.status]}</div>
-      <section><h3>Immutable Audit &amp; Resource Timeline</h3>
+      <section><h3>Immutable Audit &amp; Material Timeline</h3>
         <ol className="timeline">{[...order.audit_events].reverse().map(event => <li key={event.id}>
-          <div className="section-heading"><strong>{event.title}{event.step && ` · Step ${event.step.sequence_number}`}</strong><time className="mono" dateTime={event.created_at}>{ictTime(event.created_at)}</time></div>
+          <div className="section-heading"><strong>{event.title}{event.step && ` · Step ${event.step.sequence_number}`}</strong><time className="mono" dateTime={event.created_at} title="Bangkok time (UTC+7)">{ictTimestamp(event.created_at).time}</time></div>
           <p>{event.detail}{event.operator_id && <> · <span className="mono">{event.operator_id}</span></>}</p>
           {event.resource_summary_badge && <span className="timeline-resources mono">{event.resource_summary_badge}</span>}
         </li>)}</ol>

@@ -33,11 +33,17 @@ class Priority(models.TextChoices):
     STANDARD = "STANDARD", "Standard"
 
 
+class ResourceCode(models.TextChoices):
+    TI_POWDER = "TI_POWDER", "Ti-6Al-4V Powder"
+    PEEK_FILAMENT = "PEEK_FILAMENT", "PEEK Filament"
+    STERILE_PACK = "STERILE_PACK", "Autoclave Sterile Pack"
+    UDI_KIT = "UDI_KIT", "Sterile UDI Kit"
+
+
 class ResourceCategory(models.TextChoices):
-    MATERIAL = "MATERIAL", "Material"
-    MACHINE = "MACHINE", "Machine"
-    LABOR = "LABOR", "Labor"
-    PACKAGING = "PACKAGING", "Packaging"
+    RAW_BIOMATERIAL = "RAW_BIOMATERIAL", "Raw biomaterial"
+    STERILE_CONSUMABLE = "STERILE_CONSUMABLE", "Sterile consumable"
+    PACKAGING_KIT = "PACKAGING_KIT", "Packaging kit"
 
 
 class Event(models.TextChoices):
@@ -79,13 +85,13 @@ class Station(models.Model):
         constraints = [models.UniqueConstraint(fields=["step", "code"], name="unique_step_station")]
 
 
-class ResourcePool(models.Model):
-    code = models.SlugField(unique=True)
+class Resource(models.Model):
+    code = models.CharField(max_length=20, unique=True, choices=ResourceCode)
     name = models.CharField(max_length=80)
-    category = models.CharField(max_length=12, choices=ResourceCategory)
-    unit = models.CharField(max_length=5, choices=[(unit, unit) for unit in ("g", "hrs", "units")])
-    total_capacity = quantity()
-    consumed_quantity = quantity(default=0)
+    category = models.CharField(max_length=20, choices=ResourceCategory)
+    unit = models.CharField(max_length=5, choices=[(unit, unit) for unit in ("g", "units")])
+    total_stock = quantity()
+    consumed_total = quantity(default=0)
     reserved_quantity = quantity(default=0)
     low_stock_threshold = quantity()
     active_lot_number = models.CharField(max_length=64, blank=True)
@@ -94,21 +100,34 @@ class ResourcePool(models.Model):
         ordering = ["id"]
         constraints = [
             models.CheckConstraint(
-                condition=Q(total_capacity__gte=F("consumed_quantity") + F("reserved_quantity"),
-                            consumed_quantity__gte=0, reserved_quantity__gte=0, low_stock_threshold__gte=0),
+                condition=Q(total_stock__gte=F("consumed_total") + F("reserved_quantity"),
+                            consumed_total__gte=0, reserved_quantity__gte=0, low_stock_threshold__gte=0),
                 name="valid_pool_balance",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(code__in=[ResourceCode.TI_POWDER, ResourceCode.PEEK_FILAMENT],
+                      category=ResourceCategory.RAW_BIOMATERIAL, unit="g")
+                    | Q(code=ResourceCode.STERILE_PACK, category=ResourceCategory.STERILE_CONSUMABLE, unit="units")
+                    | Q(code=ResourceCode.UDI_KIT, category=ResourceCategory.PACKAGING_KIT, unit="units")
+                ),
+                name="physical_resource_code_category_unit",
             ),
         ]
 
     @property
+    def available_stock(self):
+        return self.total_stock - self.consumed_total
+
+    @property
     def unreserved_available(self):
-        return self.total_capacity - self.consumed_quantity - self.reserved_quantity
+        return self.available_stock - self.reserved_quantity
 
 
-class StepResourceRequirement(models.Model):
+class StepMaterialRequirement(models.Model):
     implant_category = models.CharField(max_length=20, choices=Implant)
     step = models.ForeignKey(WorkingStep, on_delete=models.PROTECT, related_name="requirements")
-    resource = models.ForeignKey(ResourcePool, on_delete=models.PROTECT)
+    resource = models.ForeignKey(Resource, on_delete=models.PROTECT)
     baseline_quantity = quantity()
 
     class Meta:
@@ -148,7 +167,7 @@ class OrderStepExecution(models.Model):
     rework_note = models.CharField(max_length=500, blank=True)
     reserved_snapshot = models.JSONField(default=dict)
     reserved_lots = models.JSONField(default=dict)
-    queued_at = models.DateTimeField(auto_now_add=True)
+    queued_at = models.DateTimeField(default=timezone.now)
     started_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
 
@@ -163,11 +182,11 @@ class OrderStepExecution(models.Model):
         ]
 
 
-class ResourceConsumptionLog(models.Model):
+class MaterialConsumptionLog(models.Model):
     order = models.ForeignKey(ManufacturingOrder, on_delete=models.PROTECT, related_name="consumption_logs")
     step_execution = models.ForeignKey(OrderStepExecution, on_delete=models.PROTECT, related_name="consumption_logs")
     step = models.ForeignKey(WorkingStep, on_delete=models.PROTECT)
-    resource = models.ForeignKey(ResourcePool, on_delete=models.PROTECT, related_name="consumption_logs")
+    resource = models.ForeignKey(Resource, on_delete=models.PROTECT, related_name="consumption_logs")
     quantity_consumed = quantity()
     station_code = models.CharField(max_length=40)
     lot_number_snapshot = models.CharField(max_length=64, blank=True)
@@ -182,7 +201,7 @@ class ResourceConsumptionLog(models.Model):
 
 
 class ResourceReplenishmentLog(models.Model):
-    resource = models.ForeignKey(ResourcePool, on_delete=models.PROTECT, related_name="replenishment_logs")
+    resource = models.ForeignKey(Resource, on_delete=models.PROTECT, related_name="replenishment_logs")
     quantity_added = quantity()
     lot_number = models.CharField(max_length=64)
     operator_id = models.CharField(max_length=32)

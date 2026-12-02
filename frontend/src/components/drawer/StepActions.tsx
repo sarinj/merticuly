@@ -5,13 +5,12 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowRight, CirclePause, LockKeyhole } from 'lucide-react';
 import type { z } from 'zod';
-import { type OrderDetail, type Requirement } from '@/lib/api/types';
+import { materialShortNames, type OrderDetail, type Requirement } from '@/lib/api/types';
 import { useCompleteStep, useHoldOrder, useResolveHold, useStartStep } from '@/lib/hooks/use-mes-mutations';
 import { completeStepSchema, holdOrderSchema, resumeOrderSchema, reworkOrderSchema, startStepSchema } from '@/lib/schemas/mes-schemas';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SelectControl } from '@/components/ui/select';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import { Field, FormError } from '@/components/ui/forms';
 import { amount } from '@/components/ui/mes';
@@ -47,8 +46,9 @@ export function StartStep({order}: {order: OrderDetail}) {
         </Field>
         <Field label="Operator ID *" error={errors.operator_id?.message}><Input placeholder="OP-ENG-04" {...register('operator_id')} /></Field>
       </div>
-      <div className="resource-pills">{order.current_execution?.requirements?.map(row =>
-        <span key={row.resource_code}>{amount(row.baseline_quantity, row.unit)} {row.name}</span>)}</div>
+      {order.current_execution?.requirements?.length ? <div className="resource-pills">{order.current_execution.requirements.map(row =>
+        <span key={row.resource_code}>{amount(row.baseline_quantity, row.unit)} {row.name}</span>)}</div> :
+        <p className="muted">No material reservation is needed for this stage.</p>}
       <FormError error={mutation.error} />
       <Button type="submit" disabled={mutation.isPending || blocked || !order.stations.some(station => station.code === selected && !station.occupied)}>
         Start Step &amp; Lock Reservation <ArrowRight size={16} />
@@ -69,43 +69,37 @@ function HoldForm({code, cancel}: {code: string; cancel: () => void}) {
   </form>;
 }
 
-const inputLabels = {MACHINE: 'Machine Time', LABOR: 'Labor Time', MATERIAL: '', PACKAGING: ''};
-
 export function CompleteStep({order, requirements}: {order: OrderDetail; requirements: Requirement[]}) {
   const [hold, setHold] = useState(false);
   const sequence = order.current_step.sequence_number;
   const final = sequence === 5;
   const mutation = useCompleteStep(order.order_code);
-  const {register, handleSubmit, control, formState: {errors}} = useForm<z.input<typeof completeStepSchema>, unknown, z.output<typeof completeStepSchema>>({
+  const {register, handleSubmit, formState: {errors}} = useForm<z.input<typeof completeStepSchema>, unknown, z.output<typeof completeStepSchema>>({
     resolver: zodResolver(completeStepSchema),
     defaultValues: {consumptions: requirements.map(row => ({
       resource_code: row.resource_code, actual_quantity: Number(row.reserved_quantity ?? row.baseline_quantity),
     })), operator_id: ''},
   });
-  const lots = requirements.filter(row => row.category === 'MATERIAL' || row.category === 'PACKAGING').map(row => row.active_lot_number).filter(Boolean);
+  const materialStep = requirements.length > 0;
   return <section className="action-panel">
-    <div className="section-heading"><h3>Log Actual Consumption &amp; Advance</h3>
+    <div className="section-heading"><h3>{materialStep ? 'Confirm Material Consumption & Advance' : 'Verify Step & Advance'}</h3>
       <span className="mono text-primary">{final ? 'Final UDI dispatch' : `Step ${sequence} → Step ${sequence + 1}`}</span></div>
-    <form className="form-stack" onSubmit={handleSubmit(values => mutation.mutate(values))}>
+    <form className="form-stack" onSubmit={handleSubmit(values => mutation.mutate({...values, qa_verified: true}))}>
+      {!materialStep && <p className="muted">No physical stock consumed at this stage</p>}
       <div className="form-grid">
         {requirements.map((row, index) => <Field key={row.resource_code}
-          label={`${inputLabels[row.category] || row.name} (${row.unit})${lots.includes(row.active_lot_number) ? ` · ${row.active_lot_number}` : ''}`}
+          label={`${row.category === 'RAW_BIOMATERIAL' ? materialShortNames[row.resource_code] : row.name} (${row.unit})`}
+          hint={row.active_lot_number}
           error={errors.consumptions?.[index]?.actual_quantity?.message}>
           <Input type="hidden" {...register(`consumptions.${index}.resource_code`)} />
           <Input type="number" min="0" step="0.01" {...register(`consumptions.${index}.actual_quantity`)} />
         </Field>)}
         <Field label="Operator ID *" error={errors.operator_id?.message}><Input placeholder="OP-AM-12" {...register('operator_id')} /></Field>
       </div>
-      <Field label="" error={errors.qa_verified?.message}>
-        <span className="verification">
-          <Controller control={control} name="qa_verified" render={({field, fieldState}) =>
-            <Checkbox checked={field.value === true} onCheckedChange={checked => field.onChange(checked === true)}
-              onBlur={field.onBlur} ref={field.ref} aria-invalid={fieldState.invalid} />} />
-          <span>ISO 13485 step verification &amp; batch parameters confirmed{lots.length ? <> for <strong className="mono">{lots.join(', ')}</strong></> : ''}.</span></span>
-      </Field>
+      <small className="muted">Confirming records the step as verified by this operator.</small>
       <FormError error={mutation.error} />
       <Button type="submit" disabled={mutation.isPending || hold}>
-        {final ? 'Confirm Consumption & Generate UDI' : 'Confirm Consumption & Advance'} <ArrowRight size={16} />
+        {final ? 'Confirm Consumption & Generate UDI' : materialStep ? 'Confirm Consumption & Advance' : 'Confirm QA & Advance'} <ArrowRight size={16} />
       </Button>
     </form>
     <div className="hold-section">{hold ? <HoldForm code={order.order_code} cancel={() => setHold(false)} /> :

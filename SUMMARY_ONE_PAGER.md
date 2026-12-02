@@ -2,13 +2,13 @@
 
 ## 1. Requirements
 
-Meticuly MES tracks manufacturing orders for four personalized implant categories through five shop-floor stages, from CAD design to UDI labelling and dispatch. Operators need to see which stations are occupied, which orders are queued or overdue, and where available stock limits work. The inventory view tracks titanium powder, PEEK filament, machine time, specialist labor, and sterile packaging. The demo contains twelve orders, including nine active orders and three dispatches, and uses anonymized case references.
+Meticuly MES tracks manufacturing orders for four personalized implant categories through five shop-floor stages, from CAD design to UDI labelling and dispatch. Operators need to see which stations are occupied, which orders are queued or overdue, and where available stock limits work. The inventory view tracks titanium powder, PEEK filament, autoclave sterile packs, and sterile UDI kits. The demo contains twelve orders, including nine active orders and three dispatches, and uses anonymized case references.
 
 ## 2. Functional specification
 
-Each order starts in the CAD queue. Urgent orders precede standard orders, and orders of the same priority queue by arrival time. Intake compares the five-step recipe estimate with available resources and allows submission when a later step shows a shortfall. Starting a step requires an idle station and sufficient unreserved resources for that step. The system then records exactly what it reserved.
+Each order starts in the CAD queue. Urgent orders precede standard orders, and orders of the same priority queue by arrival time. Intake compares the five-step recipe estimate with available resources and allows submission when a later step shows a shortfall. Starting a step requires an idle station and sufficient unreserved physical stock when a recipe calls for it. CAD and quality inspection require station capacity alone. The system records exactly what it reserved.
 
-Completion reconciles the reservation against the operator's verified actual quantities. The system releases the reservation, posts consumption to the ledger, and queues the next step. At step five, it generates a UDI and records dispatch. A quality hold retains the assigned station and inventory reservations. Resuming keeps both assignments. Sending the order to an earlier stage releases the held step's reservation, retains earlier consumption records, and opens a new attempt at the selected stage. Replenishment increases pool capacity and records the active lot for later consumption.
+Completion reconciles the reservation against the operator's verified actual quantities. The system releases the reservation, posts material consumption to the ledger when the step uses stock, and queues the next step. At step five, it generates a UDI and records dispatch. A quality hold retains the assigned station and inventory reservations. Resuming keeps both assignments. Sending the order to an earlier stage releases the held step's reservation, retains earlier consumption records, and opens a new attempt at the selected stage. Replenishment increases pool capacity and records the active lot for later consumption.
 
 ## 3. Software design
 

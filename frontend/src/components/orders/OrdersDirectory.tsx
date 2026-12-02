@@ -20,11 +20,9 @@ const tabs = [
 function OrderTrace({order}: {order: Order}) {
   const deficit = order.current_execution?.requirements?.find(row => Number(row.deficit) > 0);
   const material = order.implant_category === 'CRANIAL_PEEK' ? 'PEEK' : 'Ti-6Al-4V';
-  const packagingLot = order.current_execution?.requirements?.find(row => row.category === 'PACKAGING')?.active_lot_number;
-  const estimate = order.current_execution?.requirements?.[0];
+  const packagingLot = order.current_execution?.requirements?.find(row => row.category === 'PACKAGING_KIT')?.active_lot_number;
   const trace = order.udi_code || (order.status === Status.IN_PROGRESS && packagingLot) || order.active_material_lot ||
-    (order.status === Status.QUEUED && estimate && order.current_step.sequence_number === 1 ?
-      `${amount(estimate.baseline_quantity, estimate.unit)} Labor Est.` : null) ||
+    (order.status === Status.QUEUED && order.current_step.sequence_number === 1 ? 'Step 1: Digital CAD' : null) ||
     (order.priority === 'URGENT' ? 'Urgent Surgery' : 'Standard Queue');
   return <>{order.implant_name}<small className={`cell-note mono ${deficit ? 'text-danger' : ''}`}>{material} · {deficit ?
     `Stock Lock (−${amount(deficit.deficit, deficit.unit)} Deficit)` : trace}</small></>;
@@ -56,7 +54,7 @@ function OrdersDirectoryTable({data, sorting, setSorting}: OrdersDirectoryTableP
     {accessorKey: 'case_reference', header: 'Case Ref', cell: ({row}) => <small className="mono whitespace-nowrap">{row.original.case_reference}</small>},
     {accessorKey: 'implant_category', header: 'Implant Category & Trace', cell: ({row}) => <OrderTrace order={row.original} />},
     {id: 'current_step__sequence_number', accessorFn: order => order.current_step.sequence_number, header: 'Current Step', cell: ({row}) => <OrderStage order={row.original} />},
-    {accessorKey: 'status', header: 'Status', cell: ({row}) => <StatusBadge status={row.original.status} dot />},
+    {accessorKey: 'status', header: 'Status', cell: ({row}) => <StatusBadge status={row.original.status} />},
     {accessorKey: 'target_delivery_date', header: 'Due Date', cell: ({row: {original: order}}) => <time dateTime={order.target_delivery_date}
       className={`mono whitespace-nowrap ${order.overdue ? 'text-danger' : ''}`}>{order.target_delivery_date}{order.overdue && <small className="cell-note text-danger">Overdue</small>}</time>},
     {id: 'action', header: 'Action', enableSorting: false, cell: ({row: {original: order}}) =>

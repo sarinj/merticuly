@@ -13,11 +13,16 @@ from rest_framework.test import APIClient
 from config.errors import Conflict
 from manufacturing import services
 from manufacturing.models import (
-    Event, ExecutionStatus, ManufacturingOrder, ResourceConsumptionLog, ResourcePool,
-    ResourceReplenishmentLog, Status, WorkingStep,
+    Event, ExecutionStatus, ManufacturingOrder, MaterialConsumptionLog, Resource,
+    ResourceCode, ResourceReplenishmentLog, Status, StepMaterialRequirement, WorkingStep,
 )
 
 pytestmark = pytest.mark.django_db(transaction=True)
+
+TI = ResourceCode.TI_POWDER
+PEEK = ResourceCode.PEEK_FILAMENT
+PACK = ResourceCode.STERILE_PACK
+UDI = ResourceCode.UDI_KIT
 
 
 @pytest.fixture(autouse=True)
@@ -26,7 +31,7 @@ def seeded():
 
 
 def pool(code):
-    return ResourcePool.objects.get(code=code)
+    return Resource.objects.get(code=code)
 
 
 def order(number):
@@ -51,18 +56,19 @@ def intake(case="CASE-TH-4092"):
 
 
 def test_seed_reconciles_all_ledgers_and_is_idempotent():
-    expected = {
-        "ti-6al-4v": (815, 90, 45), "peek-filament": (220, 0, 1600),
-        "machine-hours": (33, 7, 20), "specialist-labor": (26.5, 7.5, 46), "udi-kit": (11, 1, 38),
-    }
+    expected = {TI: (150, 90, 45), PEEK: (76, 0, 424), PACK: (5, 1, 44), UDI: (3, 1, 46)}
+    assert set(Resource.objects.values_list("code", flat=True)) == set(expected)
     for code, values in expected.items():
         resource = pool(code)
-        assert (resource.consumed_quantity, resource.reserved_quantity, resource.unreserved_available) == values
+        assert (resource.consumed_total, resource.reserved_quantity, resource.unreserved_available) == values
+        assert resource.available_stock == values[1] + values[2]
         assert resource.consumption_logs.aggregate(total=Sum("quantity_consumed"))["total"] == values[0]
-    before = ResourceConsumptionLog.objects.count()
+    assert StepMaterialRequirement.objects.count() == 12
+    assert not StepMaterialRequirement.objects.filter(step__sequence_number__in=[1, 4]).exists()
+    before = MaterialConsumptionLog.objects.count()
     call_command("seed_demo_data", verbosity=0)
     assert ManufacturingOrder.objects.count() == 12
-    assert ResourceConsumptionLog.objects.count() == before
+    assert MaterialConsumptionLog.objects.count() == before
 
 
 def test_create_enters_step_one_and_does_not_reserve():
@@ -73,7 +79,7 @@ def test_create_enters_step_one_and_does_not_reserve():
     assert created.current_step.sequence_number == 1
     assert created.step_executions.get().reserved_snapshot == {}
     assert created.audit_events.get().event_type == Event.ORDER_CREATED
-    assert pool("specialist-labor").reserved_quantity == Decimal("7.5")
+    assert pool(TI).reserved_quantity == 90
 
 
 def test_start_checks_capacity_then_stock_and_replenishment_unlocks():
@@ -88,10 +94,10 @@ def test_start_checks_capacity_then_stock_and_replenishment_unlocks():
     services.hold_order(order(82).order_code, "Check fixture alignment", "OP-QC-03")
     assert client.post(url, payload, format="json").data["code"] == "station_unavailable"
     services.resolve_hold(order(82).order_code, "REWORK", "OP-QC-03", 1, "Revise fixation geometry")
-    services.replenish_resource("ti-6al-4v", Decimal("500"), "LOT-TI-26120B", "OP-INV-01")
+    services.replenish_stock(TI, Decimal("500"), "LOT-TI-26120B", "OP-INV-01")
     assert client.post(url, payload, format="json").status_code == 200
     assert ResourceReplenishmentLog.objects.get().quantity_added == 500
-    assert pool("ti-6al-4v").active_lot_number == "LOT-TI-26120B"
+    assert pool(TI).active_lot_number == "LOT-TI-26120B"
 
 
 def test_deficit_returns_409_when_a_station_is_free():
@@ -106,7 +112,7 @@ def test_deficit_returns_409_when_a_station_is_free():
     assert "3" in response.data["message"]
     assert client.get("/api/v1/pipeline/").data["deficit_forecasts"][0]["order_code"] == queued.order_code
     assert client.post("/api/v1/resources/replenish/", {
-        "resource_code": "ti-6al-4v", "quantity_added": "500", "lot_number": "LOT-TI-26120B", "operator_id": "OP-INV-01",
+        "resource_code": TI, "quantity_added": "500", "lot_number": "LOT-TI-26120B", "operator_id": "OP-INV-01",
     }, format="json").status_code == 201
     assert client.get("/api/v1/pipeline/").data["deficit_forecasts"] == []
     assert client.post(url, payload, format="json").status_code == 200
@@ -114,27 +120,27 @@ def test_deficit_returns_409_when_a_station_is_free():
 
 def test_complete_records_actuals_and_lot_and_advances():
     current = order(84)
-    old = pool("ti-6al-4v")
-    advanced = finish(current, {"ti-6al-4v": Decimal("50.5")})
-    updated = pool("ti-6al-4v")
+    old = pool(TI)
+    advanced = finish(current, {TI: Decimal("50.5")})
+    updated = pool(TI)
     assert updated.reserved_quantity == old.reserved_quantity - 48
-    assert updated.consumed_quantity == old.consumed_quantity + Decimal("50.5")
+    assert updated.consumed_total == old.consumed_total + Decimal("50.5")
     assert updated.unreserved_available == Decimal("42.5")
     assert advanced.status == Status.QUEUED and advanced.current_step.sequence_number == 3
-    log = current.consumption_logs.get(resource__code="ti-6al-4v")
+    log = current.consumption_logs.get(resource__code=TI)
     assert (log.lot_number_snapshot, log.station_code, log.operator_id) == ("LOT-TI-26119A", "EOS M290 #02", "OP-AM-12")
 
 
 def test_failed_completion_rolls_back_every_resource_and_log():
     current = order(84)
-    before = list(ResourcePool.objects.values_list("consumed_quantity", "reserved_quantity"))
+    before = list(Resource.objects.values_list("consumed_total", "reserved_quantity"))
     count = current.consumption_logs.count()
     with pytest.raises(Conflict):
-        finish(current, {"specialist-labor": Decimal("100")})
+        finish(current, {TI: Decimal("94")})
     current.refresh_from_db()
     assert current.status == Status.IN_PROGRESS
     assert current.consumption_logs.count() == count
-    assert list(ResourcePool.objects.values_list("consumed_quantity", "reserved_quantity")) == before
+    assert list(Resource.objects.values_list("consumed_total", "reserved_quantity")) == before
 
 
 def test_final_step_dispatches_once():
@@ -144,27 +150,26 @@ def test_final_step_dispatches_once():
     assert dispatched.completed_at
     assert dispatched.audit_events.filter(event_type=Event.ORDER_DISPATCHED).count() == 1
     assert dispatched.step_executions.get(step__sequence_number=5).qa_verified
-    assert dispatched.consumption_logs.get(step__sequence_number=5, resource__code="udi-kit").lot_number_snapshot == "LOT-UDI-2609"
+    assert dispatched.consumption_logs.get(step__sequence_number=5, resource__code=UDI).lot_number_snapshot == "LOT-UDI-2609"
 
 
 def test_hold_resume_and_rework_preserve_consumption_and_attempts():
     held = order(81)
-    before = list(ResourcePool.objects.values_list("consumed_quantity", "reserved_quantity"))
+    before = list(Resource.objects.values_list("consumed_total", "reserved_quantity"))
     log_ids = set(held.consumption_logs.values_list("pk", flat=True))
     resumed = services.resolve_hold(held.order_code, "RESUME", "OP-QC-03")
     assert resumed.step_executions.get(status=Status.IN_PROGRESS).station_code == "Zeiss CMM #01"
-    assert list(ResourcePool.objects.values_list("consumed_quantity", "reserved_quantity")) == before
+    assert list(Resource.objects.values_list("consumed_total", "reserved_quantity")) == before
     services.hold_order(held.order_code, "Variance still present", "OP-QC-03")
-    assert list(ResourcePool.objects.values_list("consumed_quantity", "reserved_quantity")) == before
+    assert list(Resource.objects.values_list("consumed_total", "reserved_quantity")) == before
     reworked = services.resolve_hold(held.order_code, "REWORK", "OP-QC-03", 2, "Revise fixation geometry")
     assert reworked.status == Status.QUEUED
     assert reworked.current_step.sequence_number == 2
     assert reworked.step_executions.get(status=Status.QUEUED).attempt_number == 2
     assert reworked.step_executions.get(step__sequence_number=4).status == ExecutionStatus.REWORKED
     assert set(reworked.consumption_logs.values_list("pk", flat=True)) == log_ids
-    assert pool("machine-hours").reserved_quantity == 6
-    assert pool("specialist-labor").reserved_quantity == Decimal("6.5")
-    assert list(ResourcePool.objects.values_list("consumed_quantity", flat=True)) == [row[0] for row in before]
+    assert list(Resource.objects.values_list("consumed_total", "reserved_quantity")) == before
+    assert list(Resource.objects.values_list("consumed_total", flat=True)) == [row[0] for row in before]
 
 
 def test_concurrent_starts_compete_for_one_station():
@@ -188,7 +193,7 @@ def test_concurrent_starts_compete_for_one_station():
     assert set(results) == {Status.IN_PROGRESS, "station_unavailable"}
     cad = WorkingStep.objects.get(sequence_number=1)
     assert cad.executions.filter(station_code="CAD-WS-02", status=Status.IN_PROGRESS).count() == 1
-    assert pool("specialist-labor").reserved_quantity == Decimal("9")
+    assert pool(TI).reserved_quantity == 90
 
 
 def test_api_filters_and_validation_use_live_records():
@@ -202,3 +207,80 @@ def test_api_filters_and_validation_use_live_records():
     assert response.status_code == 400
     assert response.data["code"] == "validation_error"
     assert "ordering" in response.data["field_errors"]
+
+
+@pytest.mark.parametrize(("number", "completed_step"), [(85, 1), (81, 4)])
+def test_material_free_step_requires_qa_and_writes_no_ledger(number, completed_step):
+    current = order(number)
+    if current.status == Status.ON_HOLD:
+        services.resolve_hold(current.order_code, "RESUME", "OP-QC-03")
+    execution = current.step_executions.get(status=Status.IN_PROGRESS)
+    assert execution.reserved_snapshot == {}
+    before = list(Resource.objects.values_list("consumed_total", "reserved_quantity"))
+    log_count = MaterialConsumptionLog.objects.count()
+    client = APIClient()
+    url = f"/api/v1/orders/{current.order_code}/complete-step/"
+    payload = {"operator_id": "OP-QC-03", "qa_verified": True, "consumptions": []}
+    assert client.post(url, {**payload, "qa_verified": False}, format="json").status_code == 400
+    assert client.post(url, {**payload, "consumptions": [{"resource_code": TI, "actual_quantity": 0}]},
+                       format="json").status_code == 400
+    response = client.post(url, payload, format="json")
+    assert response.status_code == 200, response.data
+    assert response.data["current_step"]["sequence_number"] == completed_step + 1
+    assert response.data["status"] == Status.QUEUED
+    execution.refresh_from_db()
+    assert execution.status == ExecutionStatus.COMPLETED and execution.qa_verified
+    assert current.audit_events.filter(event_type=Event.STEP_COMPLETED, step=execution.step).exists()
+    assert list(Resource.objects.values_list("consumed_total", "reserved_quantity")) == before
+    assert MaterialConsumptionLog.objects.count() == log_count
+
+
+def test_material_step_requires_input_and_logs_active_pack_lot():
+    current = order(79)
+    client = APIClient()
+    url = f"/api/v1/orders/{current.order_code}/complete-step/"
+    response = client.post(url, {"operator_id": "OP-ST-02", "qa_verified": True, "consumptions": []}, format="json")
+    assert response.status_code == 400
+    assert pool(PACK).reserved_quantity == 1
+    services.replenish_stock(PACK, Decimal("4"), "LOT-SP-2604", "OP-INV-01")
+    advanced = finish(current)
+    assert advanced.current_step.sequence_number == 4
+    assert pool(PACK).consumed_total == 6
+    assert pool(PACK).reserved_quantity == 0
+    assert current.consumption_logs.get(resource__code=PACK).lot_number_snapshot == "LOT-SP-2604"
+
+
+def test_rework_releases_held_pack_without_refunding_raw_material():
+    current = order(79)
+    pool_before = pool(PEEK).consumed_total
+    services.hold_order(current.order_code, "Check sterilization cycle", "OP-QC-03")
+    assert pool(PACK).reserved_quantity == 1
+    reworked = services.resolve_hold(current.order_code, "REWORK", "OP-QC-03", 2, "Repeat fabrication")
+    assert reworked.step_executions.get(status=Status.QUEUED).attempt_number == 2
+    assert pool(PACK).reserved_quantity == 0
+    assert pool(PACK).consumed_total == 5
+    assert pool(PEEK).consumed_total == pool_before
+    assert current.consumption_logs.filter(resource__code=PEEK).exists()
+
+
+@pytest.mark.parametrize("code", [TI, PEEK, PACK, UDI])
+def test_every_physical_stock_pool_can_be_replenished(code):
+    previous = pool(code)
+    response = APIClient().post("/api/v1/resources/replenish/", {
+        "resource_code": code, "quantity_added": "5", "lot_number": "LOT-REPL-01", "operator_id": "OP-INV-01",
+    }, format="json")
+    assert response.status_code == 201
+    resource = pool(code)
+    assert resource.total_stock == previous.total_stock + 5
+    assert resource.unreserved_available == previous.unreserved_available + 5
+    assert resource.active_lot_number == "LOT-REPL-01"
+    assert resource.replenishment_logs.get().quantity_added == 5
+
+
+def test_breakdown_reports_materials_without_merging_titanium_and_peek():
+    rows = APIClient().get("/api/v1/resources/analytics/").data["step_breakdown"]
+    assert rows[0]["material"] == [] and rows[3]["material"] == []
+    assert [(row["resource_code"], row["consumed"], row["reserved_count"]) for row in rows[1]["material"]] == [
+        (TI, 150, 2), (PEEK, 76, 0),
+    ]
+    assert rows[2]["material"][0]["reserved"] == 1

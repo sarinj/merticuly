@@ -10,8 +10,8 @@ from rest_framework.exceptions import ValidationError
 from config.errors import Conflict
 from .models import (
     Event, ExecutionStatus, ManufacturingOrder, OCCUPIED, OrderAuditEvent,
-    OrderStepExecution, ResourceCategory, ResourceConsumptionLog, ResourcePool,
-    ResourceReplenishmentLog, Station, Status, StepResourceRequirement, WorkingStep,
+    OrderStepExecution, ResourceCategory, MaterialConsumptionLog, Resource,
+    ResourceReplenishmentLog, Station, Status, StepMaterialRequirement, WorkingStep,
 )
 
 
@@ -22,9 +22,9 @@ def audit(order, event, step, detail, operator="", summary="", *, at=None):
     )
 
 
-def queue(order, step):
+def queue(order, step, *, at=None):
     last = order.step_executions.filter(step=step).aggregate(last=Max("attempt_number"))["last"]
-    return OrderStepExecution.objects.create(order=order, step=step, attempt_number=(last or 0) + 1)
+    return OrderStepExecution.objects.create(order=order, step=step, attempt_number=(last or 0) + 1, queued_at=at or timezone.now())
 
 
 def lock_order(code, expected):
@@ -37,7 +37,7 @@ def lock_order(code, expected):
 
 
 def lock_pools(codes):
-    return ResourcePool.objects.select_for_update().filter(code__in=codes).order_by("pk")
+    return Resource.objects.select_for_update().filter(code__in=codes).order_by("pk")
 
 
 def resource_summary(pools, quantities):
@@ -45,20 +45,23 @@ def resource_summary(pools, quantities):
 
 
 @transaction.atomic
-def create_order(**values):
+def create_order(*, order_code=None, at=None, **values):
     first = WorkingStep.objects.select_for_update(no_key=True).get(sequence_number=1)
-    prefix = f"ORD-{timezone.localdate().year}-"
-    last = (ManufacturingOrder.objects.filter(order_code__startswith=prefix)
-            .order_by(Length("order_code").desc(), "-order_code").values_list("order_code", flat=True).first())
-    number = int(last.rsplit("-", 1)[1]) + 1 if last else 1
-    order = ManufacturingOrder.objects.create(order_code=f"{prefix}{number:03}", current_step=first, **values)
-    queue(order, first)
-    audit(order, Event.ORDER_CREATED, first, f"{order.case_reference} queued for {first.name}.")
+    if order_code is None:
+        prefix = f"ORD-{timezone.localdate().year}-"
+        last = (ManufacturingOrder.objects.filter(order_code__startswith=prefix)
+                .order_by(Length("order_code").desc(), "-order_code").values_list("order_code", flat=True).first())
+        number = int(last.rsplit("-", 1)[1]) + 1 if last else 1
+        order_code = f"{prefix}{number:03}"
+    now = at or timezone.now()
+    order = ManufacturingOrder.objects.create(order_code=order_code, current_step=first, created_at=now, **values)
+    queue(order, first, at=now)
+    audit(order, Event.ORDER_CREATED, first, f"{order.case_reference} queued for {first.name}.", at=now)
     return order
 
 
 @transaction.atomic
-def start_step(order_code, station_code, operator_id):
+def start_step(order_code, station_code, operator_id, *, at=None):
     order, step, execution = lock_order(order_code, Status.QUEUED)
     station = Station.objects.select_for_update().filter(step=step, code=station_code).first()
     if station is None:
@@ -67,7 +70,7 @@ def start_step(order_code, station_code, operator_id):
     if occupied.filter(station_code=station_code).exists() or occupied.count() >= step.max_concurrent_capacity:
         raise Conflict("The selected station or step is at capacity.", code="station_unavailable")
 
-    baseline = dict(StepResourceRequirement.objects.filter(
+    baseline = dict(StepMaterialRequirement.objects.filter(
         step=step, implant_category=order.implant_category,
     ).values_list("resource__code", "baseline_quantity"))
     pools = list(lock_pools(baseline))
@@ -80,15 +83,12 @@ def start_step(order_code, station_code, operator_id):
     for pool in pools:
         pool.reserved_quantity += baseline[pool.code]
         pool.save(update_fields=["reserved_quantity"])
-        if pool.category == ResourceCategory.MATERIAL:
+        if pool.category == ResourceCategory.RAW_BIOMATERIAL:
             order.active_material_lot = pool.active_lot_number
     execution.reserved_snapshot = {code: str(value) for code, value in baseline.items()}
-    execution.reserved_lots = {
-        pool.code: pool.active_lot_number for pool in pools
-        if pool.category in (ResourceCategory.MATERIAL, ResourceCategory.PACKAGING)
-    }
+    execution.reserved_lots = {pool.code: pool.active_lot_number for pool in pools}
     execution.station_code = station.code
-    execution.started_at = timezone.now()
+    execution.started_at = at or timezone.now()
     execution.started_by_operator = operator_id
     execution.status = ExecutionStatus.IN_PROGRESS
     execution.save()
@@ -96,12 +96,12 @@ def start_step(order_code, station_code, operator_id):
     order.save()
     lots = ", ".join(lot for lot in execution.reserved_lots.values() if lot)
     detail = f"Started on {station.code}." + (f" Active batch at reservation: {lots}." if lots else "")
-    audit(order, Event.STEP_STARTED, step, detail, operator_id, resource_summary(pools, baseline))
+    audit(order, Event.STEP_STARTED, step, detail, operator_id, resource_summary(pools, baseline), at=execution.started_at)
     return order
 
 
 @transaction.atomic
-def complete_step(order_code, consumptions, operator_id, qa_verified):
+def complete_step(order_code, consumptions, operator_id, qa_verified, *, at=None):
     if qa_verified is not True:
         raise ValidationError({"qa_verified": "ISO 13485 verification sign-off is required."})
     order, step, execution = lock_order(order_code, Status.IN_PROGRESS)
@@ -111,20 +111,20 @@ def complete_step(order_code, consumptions, operator_id, qa_verified):
         raise ValidationError({"consumptions": "Submit one nonnegative actual quantity for each reserved resource."})
 
     pools = list(lock_pools(reserved))
-    now = timezone.now()
+    now = at or timezone.now()
     for pool in pools:
         amount = actual[pool.code]
         if amount - reserved[pool.code] > pool.unreserved_available:
             raise Conflict(f"Insufficient unreserved stock for {pool.name} overage.", code="stock_deficit")
         lot = pool.active_lot_number
-        if pool.category == ResourceCategory.MATERIAL:
+        if pool.category == ResourceCategory.RAW_BIOMATERIAL:
             order.active_material_lot = lot
         pool.reserved_quantity -= reserved[pool.code]
-        pool.consumed_quantity += amount
-        pool.save(update_fields=["reserved_quantity", "consumed_quantity"])
-        ResourceConsumptionLog.objects.create(
+        pool.consumed_total += amount
+        pool.save(update_fields=["reserved_quantity", "consumed_total"])
+        MaterialConsumptionLog.objects.create(
             order=order, step=step, step_execution=execution, resource=pool, quantity_consumed=amount,
-            lot_number_snapshot=lot if pool.category in (ResourceCategory.MATERIAL, ResourceCategory.PACKAGING) else execution.station_code,
+            lot_number_snapshot=lot,
             station_code=execution.station_code, operator_id=operator_id, logged_at=now,
         )
     execution.status = ExecutionStatus.COMPLETED
@@ -133,23 +133,23 @@ def complete_step(order_code, consumptions, operator_id, qa_verified):
     execution.qa_verified = True
     execution.save()
     audit(order, Event.STEP_COMPLETED, step, f"{step.name} verified on {execution.station_code}.",
-          operator_id, resource_summary(pools, actual))
+          operator_id, resource_summary(pools, actual) or "No physical stock consumed at this stage", at=now)
     if step.sequence_number < 5:
         order.current_step = WorkingStep.objects.get(sequence_number=step.sequence_number + 1)
         order.status = Status.QUEUED
-        queue(order, order.current_step)
+        queue(order, order.current_step, at=now)
     else:
         _, year, number = order.order_code.split("-")
         order.udi_code = f"UDI-{year}-{int(number):04}"
         order.status = Status.DISPATCHED
         order.completed_at = now
-        audit(order, Event.ORDER_DISPATCHED, step, f"Dispatched with {order.udi_code}.", operator_id)
+        audit(order, Event.ORDER_DISPATCHED, step, f"Dispatched with {order.udi_code}.", operator_id, at=now)
     order.save()
     return order
 
 
 @transaction.atomic
-def hold_order(order_code, hold_reason, operator_id):
+def hold_order(order_code, hold_reason, operator_id, *, at=None):
     order, step, execution = lock_order(order_code, Status.IN_PROGRESS)
     execution.status = ExecutionStatus.ON_HOLD
     execution.hold_reason = hold_reason
@@ -157,7 +157,7 @@ def hold_order(order_code, hold_reason, operator_id):
     execution.save()
     order.status = Status.ON_HOLD
     order.save()
-    audit(order, Event.ORDER_HELD, step, hold_reason, operator_id)
+    audit(order, Event.ORDER_HELD, step, hold_reason, operator_id, at=at)
     return order
 
 
@@ -193,12 +193,12 @@ def resolve_hold(order_code, action, operator_id, target_step_sequence=None, rew
 
 
 @transaction.atomic
-def replenish_resource(resource_code, quantity_added, lot_number, operator_id):
-    pool = get_object_or_404(ResourcePool.objects.select_for_update(), code=resource_code)
-    if not 0 < quantity_added <= Decimal("99999999.99") - pool.total_capacity:
+def replenish_stock(resource_code, quantity_added, lot_number, operator_id):
+    pool = get_object_or_404(Resource.objects.select_for_update(), code=resource_code)
+    if not 0 < quantity_added <= Decimal("99999999.99") - pool.total_stock:
         raise ValidationError({"quantity_added": "Quantity must be positive and fit within the pool's capacity limit."})
-    pool.total_capacity += quantity_added
+    pool.total_stock += quantity_added
     pool.active_lot_number = lot_number
-    pool.save(update_fields=["total_capacity", "active_lot_number"])
+    pool.save(update_fields=["total_stock", "active_lot_number"])
     ResourceReplenishmentLog.objects.create(resource=pool, quantity_added=quantity_added, lot_number=lot_number, operator_id=operator_id)
     return pool

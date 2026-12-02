@@ -13,7 +13,12 @@ export const implants = {
 };
 export type Implant = keyof typeof implants;
 export type Quantity = number | string;
-export type Unit = 'g' | 'hrs' | 'units';
+export type Unit = 'g' | 'units';
+export const resourceCodes = ['TI_POWDER', 'PEEK_FILAMENT', 'STERILE_PACK', 'UDI_KIT'] as const;
+export type ResourceCode = typeof resourceCodes[number];
+export const materialShortNames: Record<ResourceCode, string> = {
+  TI_POWDER: 'Ti-6Al-4V', PEEK_FILAMENT: 'PEEK', STERILE_PACK: 'Sterile Pack', UDI_KIT: 'UDI Kit',
+};
 
 export interface Step {
   sequence_number: number;
@@ -23,19 +28,20 @@ export interface Step {
   max_concurrent_capacity: number;
 }
 export interface Pool {
-  code: string;
+  code: ResourceCode;
   name: string;
-  category: 'MATERIAL' | 'MACHINE' | 'LABOR' | 'PACKAGING';
+  category: 'RAW_BIOMATERIAL' | 'STERILE_CONSUMABLE' | 'PACKAGING_KIT';
   unit: Unit;
-  total_capacity: Quantity;
-  consumed_quantity: Quantity;
+  total_stock: Quantity;
+  consumed_total: Quantity;
   reserved_quantity: Quantity;
+  available_stock: Quantity;
   unreserved_available: Quantity;
   active_lot_number: string;
   low_stock: boolean;
 }
 export interface Requirement {
-  resource_code: string;
+  resource_code: ResourceCode;
   name: string;
   unit: Unit;
   category: Pool['category'];
@@ -112,21 +118,22 @@ export interface Page<T> {
 }
 export type OrdersPage = Page<Order> & {facets: Record<'all' | 'in_progress' | 'hold' | 'queued' | 'dispatched', number>};
 export type Filters = Record<string, string | number>;
-export interface Balance {
+export interface MaterialBalance {
+  resource_code: ResourceCode;
+  name: string;
   unit: Unit;
   consumed: Quantity;
   reserved: Quantity;
+  reserved_count: number;
 }
 export interface StepBreakdown {
   step: Step;
-  material: Balance[];
-  machine_hrs: Balance;
-  labor_hrs: Balance;
+  material: MaterialBalance[];
 }
 export interface Analytics {
   resource_pools: Pool[];
   step_breakdown: StepBreakdown[];
-  recipe_matrix: Record<Implant, {step_sequence: number; resource_code: string; baseline_quantity: Quantity}[]>;
+  recipe_matrix: Record<Implant, {step_sequence: number; resource_code: ResourceCode; baseline_quantity: Quantity}[]>;
 }
 export interface LedgerRow {
   id: number;

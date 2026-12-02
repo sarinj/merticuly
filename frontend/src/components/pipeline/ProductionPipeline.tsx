@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowRight, ChevronRight, FlaskConical, Layers, TriangleAlert } from 'lucide-react';
-import { Status, type FloorStep, type Order, type Pipeline } from '@/lib/api/types';
+import { materialShortNames, Status, type FloorStep, type Order, type Pipeline } from '@/lib/api/types';
 import { usePipeline } from '@/lib/hooks/use-mes-queries';
 import { useOpenOrder } from '@/components/layout/order-overlay';
 import { CompactPool } from '@/components/resources/PoolAllocation';
@@ -36,9 +36,6 @@ function Alerts({data}: {data: Pipeline}) {
   </section>;
 }
 
-const resourceShort: Record<string, string> = {
-  'ti-6al-4v': 'Ti', 'peek-filament': 'PEEK', 'machine-hours': 'Mach', 'specialist-labor': 'Labor', 'udi-kit': 'UDI Kit',
-};
 const implantShort = {CRANIAL_TI: 'Cranial Plate', MANDIBULAR_TI: 'Mandibular Plate', ORBITAL_TI: 'Orbital Floor Mesh', CRANIAL_PEEK: 'PEEK Prosthesis'};
 
 function PipelineOrder({order}: {order: Order}) {
@@ -50,15 +47,17 @@ function PipelineOrder({order}: {order: Order}) {
   const locked = requirements.some(row => Number(row.deficit) > 0);
   return <article className={`pipeline-order ${hold ? 'held' : ''} ${queued ? 'queued' : ''} ${locked ? 'locked' : ''}`}>
     <div className="section-heading">
-      <Badge dot tone={hold ? 'amber' : queued ? 'neutral' : 'blue'}>{queued ? 'Queued' : <span className="mono">{execution?.station_code}</span>}</Badge>
+      <Badge tone={hold ? 'amber' : queued ? 'neutral' : 'blue'}>{queued ? 'Queued' : <span className="mono">{execution?.station_code}</span>}</Badge>
       <small className={order.overdue ? 'text-danger' : 'muted'}>{order.overdue && 'Overdue · '}<Elapsed order={order} /></small>
     </div>
     <div className="pipeline-order-id"><button className="order-link mono" onClick={() => open(order.order_code)}>{order.order_code}</button> · {implantShort[order.implant_category]}</div>
     <div className="resource-pills">
       {order.priority === 'URGENT' && <Badge tone="red">Urgent</Badge>}
       {hold && execution?.hold_reason && <Badge tone="amber">{execution.hold_reason}</Badge>}
+      {!requirements.length && <span>{order.current_step.sequence_number === 1
+        ? 'No Material · Digital CAD' : 'No Material · CMM Check'}</span>}
       {requirements.map(row => <span className={Number(row.deficit) > 0 ? 'deficit' : undefined} key={row.resource_code}>
-        {Number(row.deficit) > 0 && 'Needs '}{amount(row.reserved_quantity ?? row.baseline_quantity, row.unit)} {resourceShort[row.resource_code]}
+        {Number(row.deficit) > 0 && 'Needs '}{row.unit === 'units' ? Number(row.reserved_quantity ?? row.baseline_quantity) : amount(row.reserved_quantity ?? row.baseline_quantity, row.unit)} {row.resource_code === 'TI_POWDER' && Number(row.deficit) > 0 ? 'Ti' : materialShortNames[row.resource_code]}{!queued && ' Reserved'}
         {Number(row.deficit) > 0 && ` (−${amount(row.deficit, row.unit)} Deficit)`}
       </span>)}
     </div>
@@ -95,7 +94,7 @@ export function ProductionPipeline() {
     <PageHeading title="Sequential Production Pipeline" subtitle="Live station slots, queued orders, and bottleneck alerts across Steps 1–5." />
     {data ? <>
       <Alerts data={data} />
-      <section className="panel compact-allocation"><div className="section-heading"><h2>Live Resource Pool Allocation</h2><AllocationLegend /></div>
+      <section className="panel compact-allocation"><div className="section-heading"><h2>Live Material Pool Allocation</h2><AllocationLegend /></div>
         <div className="compact-grid">{data.resource_pools.map(pool => <CompactPool key={pool.code} pool={pool} />)}</div>
       </section>
       <div className="board" aria-label="Sequential process board">{data.steps.map((step, index) =>

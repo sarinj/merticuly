@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from .models import (
     ExecutionStatus, ManufacturingOrder, OCCUPIED, OrderAuditEvent, OrderStepExecution,
-    Priority, ResourceCategory, ResourceConsumptionLog, ResourcePool, Status, StepResourceRequirement, WorkingStep,
+    Priority, MaterialConsumptionLog, Resource, Status, StepMaterialRequirement, WorkingStep,
 )
 
 
@@ -29,8 +29,9 @@ def step_data(step):
 def pool_data(pool):
     return {
         "code": pool.code, "name": pool.name, "category": pool.category, "unit": pool.unit,
-        "total_capacity": pool.total_capacity, "consumed_quantity": pool.consumed_quantity,
-        "reserved_quantity": pool.reserved_quantity, "unreserved_available": pool.unreserved_available,
+        "total_stock": pool.total_stock, "consumed_total": pool.consumed_total,
+        "reserved_quantity": pool.reserved_quantity, "available_stock": pool.available_stock,
+        "unreserved_available": pool.unreserved_available,
         "low_stock_threshold": pool.low_stock_threshold, "active_lot_number": pool.active_lot_number,
         "low_stock": pool.unreserved_available < pool.low_stock_threshold,
     }
@@ -42,7 +43,7 @@ def steps_with_stations():
 
 def recipes_by_step():
     recipes = defaultdict(list)
-    rows = StepResourceRequirement.objects.select_related("step", "resource").order_by("resource_id")
+    rows = StepMaterialRequirement.objects.select_related("step", "resource").order_by("resource_id")
     for row in rows:
         recipes[(row.implant_category, row.step_id)].append(row)
     return recipes
@@ -99,7 +100,7 @@ def order_data(order, *, recipes=None, pools=None):
 
 def floor_data():
     steps = steps_with_stations()
-    pools = {pool.code: pool for pool in ResourcePool.objects.all()}
+    pools = {pool.code: pool for pool in Resource.objects.all()}
     recipes = recipes_by_step()
     orders = list(order_queryset().exclude(status=Status.DISPATCHED))
     orders.sort(key=lambda order: (order.priority != Priority.URGENT, current_execution(order).queued_at, order.pk))
@@ -157,7 +158,7 @@ def pipeline():
 
 def order_detail(order):
     steps = steps_with_stations()
-    pools = {pool.code: pool for pool in ResourcePool.objects.all()}
+    pools = {pool.code: pool for pool in Resource.objects.all()}
     payload = order_data(order, recipes=recipes_by_step(), pools=pools)
     occupied = set(OrderStepExecution.objects.filter(
         step_id=order.current_step_id, status__in=OCCUPIED).values_list("station_code", flat=True))
@@ -179,24 +180,23 @@ def order_detail(order):
 
 def analytics():
     steps = list(WorkingStep.objects.all())
-    pools = list(ResourcePool.objects.all())
-    pools_by_code = {pool.code: pool for pool in pools}
-    consumed = defaultdict(lambda: Decimal("0"))
-    reserved = defaultdict(lambda: Decimal("0"))
-    for row in ResourceConsumptionLog.objects.values("step_id", "resource__code").annotate(total=Sum("quantity_consumed")):
+    pools = list(Resource.objects.all())
+    consumed = defaultdict(Decimal)
+    reserved = defaultdict(Decimal)
+    reservations = defaultdict(int)
+    for row in MaterialConsumptionLog.objects.values("step_id", "resource__code").annotate(total=Sum("quantity_consumed")):
         consumed[row["step_id"], row["resource__code"]] = row["total"]
     for step_id, snapshot in OrderStepExecution.objects.filter(status__in=OCCUPIED).values_list("step_id", "reserved_snapshot"):
         for code, value in snapshot.items():
             reserved[step_id, code] += Decimal(value)
+            reservations[step_id, code] += 1
 
-    def balance(step, codes, unit):
-        return {"unit": unit, "consumed": sum(consumed[step.pk, code] for code in codes),
-                "reserved": sum(reserved[step.pk, code] for code in codes)}
-
-    recipe_rows = StepResourceRequirement.objects.select_related("step", "resource").order_by(
+    recipe_rows = StepMaterialRequirement.objects.select_related("step", "resource").order_by(
         "step__sequence_number", "resource_id")
     matrix = defaultdict(list)
+    materials_by_step = defaultdict(set)
     for row in recipe_rows:
+        materials_by_step[row.step_id].add(row.resource.code)
         matrix[row.implant_category].append({
             "step_sequence": row.step.sequence_number, "resource_code": row.resource.code,
             "baseline_quantity": row.baseline_quantity,
@@ -205,12 +205,13 @@ def analytics():
         "resource_pools": [pool_data(pool) for pool in pools],
         "step_breakdown": [{
             "step": step_data(step),
-            "material": [balance(step, [p.code for p in pools if p.unit == unit], unit)
-                         for unit in ("g", "units")
-                         if unit == ("units" if step.sequence_number == 5 else "g") or
-                         any((consumed[step.pk, p.code] or reserved[step.pk, p.code]) for p in pools if p.unit == unit)],
-            "machine_hrs": balance(step, [code for code, p in pools_by_code.items() if p.category == ResourceCategory.MACHINE], "hrs"),
-            "labor_hrs": balance(step, [code for code, p in pools_by_code.items() if p.category == ResourceCategory.LABOR], "hrs"),
+            "material": [
+                {"resource_code": pool.code, "name": pool.name, "unit": pool.unit,
+                 "consumed": consumed[step.pk, pool.code], "reserved": reserved[step.pk, pool.code],
+                 "reserved_count": reservations[step.pk, pool.code]}
+                for pool in pools if pool.code in materials_by_step[step.pk]
+                or (step.pk, pool.code) in consumed or (step.pk, pool.code) in reserved
+            ],
         } for step in steps],
         "recipe_matrix": dict(matrix),
     }

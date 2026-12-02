@@ -25,7 +25,7 @@ type Resolution = (z.output<typeof resumeOrderSchema> & {action: 'RESUME'}) |
 
 export const useCreateOrder = () => useMesMutation<z.output<typeof createOrderSchema>>('orders/');
 export const useStartStep = (code: string) => useMesMutation<z.output<typeof startStepSchema>>(`orders/${code}/start-step/`);
-export const useCompleteStep = (code: string) => useMesMutation<z.output<typeof completeStepSchema>>(`orders/${code}/complete-step/`);
+export const useCompleteStep = (code: string) => useMesMutation<z.output<typeof completeStepSchema> & {qa_verified: true}>(`orders/${code}/complete-step/`);
 export const useHoldOrder = (code: string) => useMesMutation<z.output<typeof holdOrderSchema>>(`orders/${code}/hold/`);
 export const useResolveHold = (code: string) => useMesMutation<Resolution>(`orders/${code}/resolve-hold/`);
 export const useReplenishResource = () => useMesMutation<z.output<typeof replenishResourceSchema>>('resources/replenish/');

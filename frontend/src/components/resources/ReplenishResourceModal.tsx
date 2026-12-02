@@ -18,7 +18,7 @@ export function ReplenishResourceModal({pools, close}: {pools: Pool[]; close: ()
   const mutation = useReplenishResource();
   const {register, handleSubmit, control, formState: {errors}} = useForm<z.input<typeof replenishResourceSchema>, unknown, z.output<typeof replenishResourceSchema>>({
     resolver: zodResolver(replenishResourceSchema),
-    defaultValues: {resource_code: pools[0]?.code ?? '', lot_number: '', operator_id: ''},
+    defaultValues: {resource_code: pools[0]?.code, lot_number: '', operator_id: ''},
   });
   const code = useWatch({control, name: 'resource_code'});
   const pool = pools.find(item => item.code === code);
@@ -29,7 +29,7 @@ export function ReplenishResourceModal({pools, close}: {pools: Pool[]; close: ()
         <Controller control={control} name="resource_code" render={({field, fieldState}) =>
           <SelectControl aria-label="Resource" aria-invalid={fieldState.invalid}
             options={pools.map(item => ({value: item.code, label: item.name}))}
-            value={field.value} onValueChange={field.onChange} onBlur={field.onBlur} ref={field.ref} />} />
+            value={field.value ?? ''} onValueChange={field.onChange} onBlur={field.onBlur} ref={field.ref} />} />
       </Field>
       <div className="form-grid">
         <Field label={`Quantity Added${pool ? ` (${pool.unit})` : ''}`} error={errors.quantity_added?.message}><Input type="number" step="0.01" min="0.01" placeholder="500" {...register('quantity_added')} /></Field>
