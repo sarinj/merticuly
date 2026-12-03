@@ -79,6 +79,7 @@ class WorkingStep(models.Model):
 class Station(models.Model):
     step = models.ForeignKey(WorkingStep, on_delete=models.PROTECT, related_name="stations")
     code = models.CharField(max_length=40)
+    is_down = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["code"]

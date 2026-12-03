@@ -42,8 +42,7 @@ function CapacityStrip({steps}: {steps: FloorStep[]}) {
     <Link className="text-link" href="/pipeline">Open Process Board <ArrowRight size={15} /></Link></div>
     <div className="capacity-grid">{steps.map(step => {
       const occupied = step.occupied_stations.length;
-      const bottleneck = occupied >= step.max_concurrent_capacity && step.queued_orders.length > 0;
-      return <Link href={`/pipeline#${step.code}`} className={`panel capacity-card ${bottleneck ? 'bottleneck' : ''} ${step.hold_count ? 'has-hold' : ''}`} key={step.code}>
+      return <Link href={`/pipeline#${step.code}`} className={`panel capacity-card ${step.is_bottleneck ? 'bottleneck' : ''} ${step.hold_count ? 'has-hold' : ''}`} key={step.code}>
         <div className="section-heading"><small>STEP {step.sequence_number}</small><span className="mono">{step.active_count}</span></div>
         <strong>{step.sequence_number === 3 ? 'Post-Processing' : step.name}</strong>
         <div className="capacity-bar"><i style={{width: `${occupied / step.max_concurrent_capacity * 100}%`}} /></div>

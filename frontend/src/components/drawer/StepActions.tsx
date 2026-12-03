@@ -17,14 +17,14 @@ import { amount } from '@/components/ui/mes';
 
 export function StartStep({order}: {order: OrderDetail}) {
   const mutation = useStartStep(order.order_code);
-  const free = order.stations.find(station => !station.occupied);
+  const available = order.stations.filter(station => !station.occupied && !station.is_down);
   const {handleSubmit, control, formState: {errors}} = useForm({
     resolver: zodResolver(startStepSchema),
-    defaultValues: {station_code: free?.code ?? ''},
+    defaultValues: {station_code: available[0]?.code ?? ''},
   });
   const selected = useWatch({control, name: 'station_code'});
   const occupiedCount = order.stations.filter(station => station.occupied).length;
-  const full = !free || occupiedCount >= order.current_step.max_concurrent_capacity;
+  const full = !available.length || occupiedCount >= order.current_step.max_concurrent_capacity;
   const deficits = order.current_execution?.requirements?.filter(row => Number(row.deficit) > 0) ?? [];
   const blocked = full || deficits.length > 0;
   return <section className="action-panel">
@@ -41,7 +41,7 @@ export function StartStep({order}: {order: OrderDetail}) {
           <Controller control={control} name="station_code" render={({field, fieldState}) =>
             <SelectControl aria-label="Available Station" aria-invalid={fieldState.invalid} placeholder="Select a station"
               options={order.stations.map(station => ({value: station.code,
-                label: `${station.code} (${station.occupied ? 'Occupied' : 'Available'})`, disabled: station.occupied}))}
+                label: `${station.code} (${station.is_down ? 'Down' : station.occupied ? 'Occupied' : 'Available'})`, disabled: station.occupied || station.is_down}))}
               value={field.value} onValueChange={field.onChange} onBlur={field.onBlur} ref={field.ref} />} />
         </Field>
       </div>
@@ -49,7 +49,7 @@ export function StartStep({order}: {order: OrderDetail}) {
         <span key={row.resource_code}>{amount(row.baseline_quantity, row.unit)} {row.name}</span>)}</div> :
         <p className="muted">No material reservation is needed for this stage.</p>}
       <FormError error={mutation.error} />
-      <Button type="submit" disabled={mutation.isPending || blocked || !order.stations.some(station => station.code === selected && !station.occupied)}>
+      <Button type="submit" disabled={mutation.isPending || blocked || !available.some(station => station.code === selected)}>
         Start Step &amp; Lock Reservation <ArrowRight size={16} />
       </Button>
     </form>

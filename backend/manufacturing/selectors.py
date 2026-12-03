@@ -5,7 +5,7 @@ from django.db.models import Prefetch, Sum
 from django.utils import timezone
 
 from .models import (
-    ExecutionStatus, ManufacturingOrder, OCCUPIED, OrderAuditEvent, OrderStepExecution,
+    Event, ExecutionStatus, ManufacturingOrder, OCCUPIED, OrderStepExecution,
     Priority, MaterialConsumptionLog, MaterialLot, Resource, Status, StepMaterialRequirement, WorkingStep,
 )
 
@@ -99,6 +99,17 @@ def order_data(order, *, recipes=None, pools=None):
     }
 
 
+def step_is_bottleneck(step, queued, occupied, station_codes, held, down):
+    if not queued:
+        return False
+    if any(need["deficit"] > 0 for order in queued for need in order["current_execution"]["requirements"]):
+        return True
+    if station_codes and station_codes <= (held | down):
+        return True
+    full = len(occupied) >= step.max_concurrent_capacity or (bool(station_codes) and station_codes <= occupied)
+    return full and any(order["priority"] == Priority.URGENT or order["overdue"] for order in queued)
+
+
 def floor_data():
     steps = steps_with_stations()
     pools = {pool.code: pool for pool in Resource.objects.all()}
@@ -114,11 +125,18 @@ def floor_data():
         active = [card for card in cards if card["status"] in OCCUPIED]
         queued = [card for card in cards if card["status"] == Status.QUEUED]
         occupied = [card["current_execution"]["station_code"] for card in active]
+        held = {card["current_execution"]["station_code"] for card in active if card["status"] == Status.ON_HOLD}
+        stations = list(step.stations.all())
+        down = {station.code for station in stations if station.is_down}
+        occupied_codes = set(occupied)
+        unavailable = occupied_codes | down
         columns.append({
             **step_data(step), "occupied_stations": occupied,
-            "available_stations": [station.code for station in step.stations.all() if station.code not in occupied],
+            "available_stations": [station.code for station in stations if station.code not in unavailable],
+            "down_stations": sorted(down),
             "active_orders": active, "queued_orders": queued, "active_count": len(cards),
-            "hold_count": sum(card["status"] == Status.ON_HOLD for card in active),
+            "hold_count": len(held),
+            "is_bottleneck": step_is_bottleneck(step, queued, occupied_codes, {station.code for station in stations}, held, down),
         })
     return columns, [pool_data(pool) for pool in pools.values()]
 
@@ -145,8 +163,7 @@ def pipeline():
     steps, pools = floor_data()
     return {
         "steps": steps, "resource_pools": pools,
-        "bottleneck_alerts": [step["sequence_number"] for step in steps
-                             if len(step["occupied_stations"]) >= step["max_concurrent_capacity"] and step["queued_orders"]],
+        "bottleneck_alerts": [step["sequence_number"] for step in steps if step["is_bottleneck"]],
         "hold_alerts": [order for step in steps for order in (*step["active_orders"], *step["queued_orders"])
                         if order["overdue"] or order["status"] == Status.ON_HOLD],
         "deficit_forecasts": [
@@ -155,6 +172,45 @@ def pipeline():
             if need["deficit"] > 0
         ],
     }
+
+
+def order_audit_data(order, pools):
+    attempts = {}
+    for execution in order.loaded_executions:
+        if execution.started_at:
+            attempts[(Event.STEP_STARTED, execution.step_id, execution.started_at)] = execution
+        if execution.status == ExecutionStatus.COMPLETED:
+            attempts[(Event.STEP_COMPLETED, execution.step_id, execution.completed_at)] = execution
+
+    deductions = defaultdict(list)
+    for log in order.consumption_logs.select_related("resource").order_by("pk"):
+        deductions[log.step_execution_id].append({
+            "resource_code": log.resource.code, "quantity": log.quantity_consumed,
+            "unit": log.resource.unit, "lot_number": log.lot_number_snapshot,
+        })
+
+    events = []
+    for event in order.audit_events.select_related("step", "operator"):
+        execution = attempts.get((event.event_type, event.step_id, event.created_at))
+        lots = []
+        if execution and event.event_type == Event.STEP_STARTED:
+            lots = [
+                {"resource_code": code, "unit": pools[code].unit, "lot_number": number, "quantity": Decimal(amount)}
+                for code, allocation in execution.reserved_lots.items() for number, amount in allocation.items()
+            ]
+        elif execution:
+            lots = deductions[execution.pk]
+        events.append({
+            "id": event.pk, "event_type": event.event_type, "operator_id": event.operator_id,
+            "operator_name": event.operator.name if event.operator else event.operator_code_snapshot,
+            "title": event.title, "detail": event.detail, "station_code": execution.station_code if execution else None,
+            "lots": lots,
+            "resource_summary_badge": "" if event.resource_summary_badge == "No physical stock consumed at this stage"
+            else event.resource_summary_badge,
+            "created_at": event.created_at,
+            "step": step_data(event.step) if event.step else None,
+        })
+    return events
 
 
 def order_detail(order):
@@ -178,22 +234,14 @@ def order_detail(order):
     occupied = set(OrderStepExecution.objects.filter(
         step_id=order.current_step_id, status__in=OCCUPIED).values_list("station_code", flat=True))
     current = next(step for step in steps if step.pk == order.current_step_id)
-    events = OrderAuditEvent.objects.filter(order=order).select_related("step", "operator")
     latest = {row.step_id: row.status for row in order.loaded_executions}
     return {
         **payload,
-        "stations": [{"code": station.code, "occupied": station.code in occupied} for station in current.stations.all()],
+        "stations": [{"code": station.code, "occupied": station.code in occupied, "is_down": station.is_down}
+                     for station in current.stations.all()],
         "progress": [{**step_data(step), "status": latest.get(step.pk) if
                       step.sequence_number <= current.sequence_number else None} for step in steps],
-        "audit_events": [{
-            "id": event.pk, "event_type": event.event_type, "operator_id": event.operator_id,
-            "operator_name": event.operator.name if event.operator else event.operator_code_snapshot, "title": event.title,
-            "detail": event.detail,
-            "resource_summary_badge": "" if event.resource_summary_badge == "No physical stock consumed at this stage"
-            else event.resource_summary_badge,
-            "created_at": event.created_at,
-            "step": step_data(event.step) if event.step else None,
-        } for event in events],
+        "audit_events": order_audit_data(order, pools),
     }
 
 

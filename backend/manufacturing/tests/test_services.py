@@ -14,7 +14,7 @@ from config.errors import Conflict
 from manufacturing import services
 from manufacturing.models import (
     Event, ExecutionStatus, ManufacturingOrder, MaterialConsumptionLog, Resource,
-    ResourceCode, ResourceReplenishmentLog, Status, StepMaterialRequirement, StockAdjustment, User, WorkingStep,
+    ResourceCode, ResourceReplenishmentLog, Station, Status, StepMaterialRequirement, StockAdjustment, User, WorkingStep,
 )
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -117,12 +117,60 @@ def test_deficit_returns_409_when_a_station_is_free():
     assert response.status_code == 409
     assert response.data["code"] == "stock_deficit"
     assert "3" in response.data["message"]
-    assert client.get("/api/v1/pipeline/").data["deficit_forecasts"][0]["order_code"] == queued.order_code
+    pipeline = client.get("/api/v1/pipeline/").data
+    assert pipeline["deficit_forecasts"][0]["order_code"] == queued.order_code
+    assert pipeline["steps"][1]["available_stations"] == ["EOS M290 #01"]
+    assert 2 in pipeline["bottleneck_alerts"]
     assert client.post("/api/v1/resources/replenish/", {
         "resource_code": TI, "quantity_added": "500", "lot_number": "LOT-TI-26120B", "operator_id": "OP-INV-01",
     }, format="json").status_code == 201
     assert client.get("/api/v1/pipeline/").data["deficit_forecasts"] == []
     assert client.post(url, payload, format="json").status_code == 200
+
+
+def test_full_step_requires_urgent_or_overdue_queue_when_stock_is_sufficient():
+    client = APIClient()
+    queued = order(83)
+    operator = actor("OP-AM-12")
+    services.replenish_stock(TI, Decimal("3"), "LOT-TI-TEST", operator)
+    assert 2 in client.get("/api/v1/pipeline/").data["bottleneck_alerts"]
+
+    queued.priority = "STANDARD"
+    queued.target_delivery_date = timezone.localdate()
+    queued.save(update_fields=["priority", "target_delivery_date"])
+    assert 2 not in client.get("/api/v1/pipeline/").data["bottleneck_alerts"]
+    assert client.get("/api/v1/dashboard/summary/").data["steps"][1]["is_bottleneck"] is False
+
+    queued.target_delivery_date -= timedelta(days=1)
+    queued.save(update_fields=["target_delivery_date"])
+    assert 2 in client.get("/api/v1/pipeline/").data["bottleneck_alerts"]
+
+
+def test_zero_throughput_counts_down_and_held_stations_with_a_waiting_order():
+    client = APIClient()
+    operator = actor("OP-AM-12")
+    queued = order(91)
+    standby = Station.objects.get(code="CAD-WS-02")
+    services.hold_order(order(85).order_code, "Check design", operator)
+    services.hold_order(order(86).order_code, "Check dimensions", operator)
+    assert 1 not in client.get("/api/v1/pipeline/").data["bottleneck_alerts"]
+
+    standby.is_down = True
+    standby.save(update_fields=["is_down"])
+    Station.objects.filter(code="Optical Scan #02").update(is_down=True)
+    pipeline = client.get("/api/v1/pipeline/").data
+    assert 1 in pipeline["bottleneck_alerts"]
+    assert 4 not in pipeline["bottleneck_alerts"]
+    assert pipeline["steps"][0]["available_stations"] == []
+    assert pipeline["steps"][0]["down_stations"] == ["CAD-WS-02"]
+    detail = client.get(f"/api/v1/orders/{queued.order_code}/").data
+    assert any(station["code"] == standby.code and station["is_down"] for station in detail["stations"])
+    response = client.post(f"/api/v1/orders/{queued.order_code}/start-step/", {"station_code": standby.code})
+    assert response.status_code == 409
+    assert response.data["code"] == "station_unavailable"
+
+    services.resolve_hold(order(85).order_code, "RESUME", operator)
+    assert 1 not in client.get("/api/v1/pipeline/").data["bottleneck_alerts"]
 
 
 def test_complete_records_actuals_and_lot_and_advances():
@@ -326,6 +374,16 @@ def test_split_lot_deduction_reconciles_stock_and_writes_two_ledger_entries():
     response = client.post(url, {**common, "consumptions": [one, two]}, format="json")
     assert response.status_code == 200, response.data
     assert response.data["current_step"]["sequence_number"] == 3
+    timeline = {event["event_type"]: event for event in response.data["audit_events"] if event["step"]["sequence_number"] == 2}
+    started = timeline[Event.STEP_STARTED]
+    completed = timeline[Event.STEP_COMPLETED]
+    assert started["station_code"] == completed["station_code"] == "EOS M290 #01"
+    assert {lot["lot_number"]: lot["quantity"] for lot in started["lots"]} == {
+        "LOT-TI-26119A": 20, "LOT-TI-SPLIT": 28,
+    }
+    assert {lot["lot_number"]: lot["quantity"] for lot in completed["lots"]} == {
+        "LOT-TI-26119A": 20, "LOT-TI-SPLIT": 30,
+    }
     assert dict(current.consumption_logs.values_list("lot_number_snapshot", "quantity_consumed")) == {
         "LOT-TI-26119A": 20, "LOT-TI-SPLIT": 30,
     }

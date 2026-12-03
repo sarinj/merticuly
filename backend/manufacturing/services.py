@@ -123,6 +123,8 @@ def start_step(order_code, station_code, operator, *, at=None):
     if station is None:
         raise ValidationError({"station_code": "Select a station belonging to the current step."})
     occupied = step.executions.filter(status__in=OCCUPIED)
+    if station.is_down:
+        raise Conflict("The selected station is down.", code="station_unavailable")
     if occupied.filter(station_code=station_code).exists() or occupied.count() >= step.max_concurrent_capacity:
         raise Conflict("The selected station or step is at capacity.", code="station_unavailable")
 

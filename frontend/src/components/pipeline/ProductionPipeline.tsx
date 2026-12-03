@@ -12,15 +12,15 @@ function Alerts({data}: {data: Pipeline}) {
   const queued = data.steps.flatMap(step => step.queued_orders);
   const urgent = occupied.filter(order => order.priority === 'URGENT').length;
   const holds = occupied.filter(order => order.status === Status.ON_HOLD).length;
-  const bottlenecks = data.steps.filter(step => data.bottleneck_alerts.includes(step.sequence_number));
+  const bottlenecks = data.steps.filter(step => step.is_bottleneck);
   return <section className="alerts-grid" aria-label="Operational alerts">
     <article className="panel alert-card"><div className="section-heading"><h3>Active Orders in Flight</h3><Layers size={15} className="text-primary" /></div>
       <strong>{occupied.length + queued.length} Orders · {urgent} Active Urgent</strong>
       <small className="mono">{occupied.length - holds} in active slots · {queued.length} queued · {holds} hold</small></article>
     <article className={`panel alert-card ${bottlenecks.length ? 'alert-danger' : ''}`}><div className="section-heading"><h3>Active Bottleneck</h3><TriangleAlert size={15} /></div>
       {bottlenecks.length ? bottlenecks.map(step => <div key={step.code}><strong>Step {step.sequence_number}: {step.short_name} — {step.occupied_stations.length}/{step.max_concurrent_capacity} Busy</strong>
-        <small className="mono">{step.queued_orders.length} queued · {data.deficit_forecasts.filter(row => row.step_sequence === step.sequence_number).length} stock locks</small></div>)
-        : <strong>All steps have queue capacity</strong>}</article>
+        <small className="mono">{step.queued_orders.length} queued · {data.deficit_forecasts.filter(row => row.step_sequence === step.sequence_number).length} stock locks{step.down_stations.length > 0 && ` · ${step.down_stations.length} down`}</small></div>)
+        : <strong>No active bottlenecks</strong>}</article>
     <article className="panel alert-card"><div className="section-heading"><h3>Quality &amp; SLA Watch</h3>
       {!!holds && <Badge tone="amber">{holds} Hold</Badge>}</div>
       {data.hold_alerts.length ? data.hold_alerts.map(order => <div key={order.order_code}>
@@ -37,7 +37,7 @@ function Alerts({data}: {data: Pipeline}) {
 
 const implantShort = {CRANIAL_TI: 'Cranial Plate', MANDIBULAR_TI: 'Mandibular Plate', ORBITAL_TI: 'Orbital Floor Mesh', CRANIAL_PEEK: 'PEEK Prosthesis'};
 
-function PipelineOrder({order}: {order: Order}) {
+function PipelineOrder({order, stationDown = false}: {order: Order; stationDown?: boolean}) {
   const open = useOpenOrder();
   const execution = order.current_execution;
   const queued = order.status === Status.QUEUED;
@@ -52,6 +52,7 @@ function PipelineOrder({order}: {order: Order}) {
     <div className="pipeline-order-id"><button className="order-link mono" onClick={() => open(order.order_code)}>{order.order_code}</button> · {implantShort[order.implant_category]}</div>
     <div className="resource-pills">
       {order.priority === 'URGENT' && <Badge tone="red">Urgent</Badge>}
+      {stationDown && <Badge tone="red">Station Down</Badge>}
       {hold && execution?.hold_reason && <Badge tone="amber">{execution.hold_reason}</Badge>}
       {queued && !requirements.length && <span>Step {order.current_step.sequence_number}: {order.current_step.sequence_number === 1 ? 'Digital CAD' : 'CMM Check'}</span>}
       {requirements.map(row => <span className={Number(row.deficit) > 0 ? 'deficit' : undefined} key={row.resource_code}>
@@ -65,7 +66,8 @@ function PipelineOrder({order}: {order: Order}) {
   </article>;
 }
 
-function StepColumn({step, bottleneck, last}: {step: FloorStep; bottleneck: boolean; last: boolean}) {
+function StepColumn({step, last}: {step: FloorStep; last: boolean}) {
+  const bottleneck = step.is_bottleneck;
   return <section id={step.code} className={`panel step-column ${bottleneck ? 'bottleneck' : ''}`}>
     <header><h2>{step.sequence_number}. {step.sequence_number === 3 ? 'Post-Processing' : step.name}</h2>
       <small className={`mono ${bottleneck ? 'text-danger' : step.hold_count ? 'text-warning' : step.sequence_number === 3 ? 'text-violet' : step.sequence_number === 1 ? 'muted' : 'text-success'}`}>
@@ -75,12 +77,22 @@ function StepColumn({step, bottleneck, last}: {step: FloorStep; bottleneck: bool
         {step.hold_count ? `${step.hold_count} Hold · ` : ''}+{step.queued_orders.length} Queued</Badge></div>
       {!last && <span className="board-arrow" aria-hidden="true"><ChevronRight size={14} /></span>}
     </header>
-    <div className="step-cards">
-      {step.active_orders.map(order => <PipelineOrder key={order.order_code} order={order} />)}
-      {step.queued_orders.map(order => <PipelineOrder key={order.order_code} order={order} />)}
+    <div className="step-cards station-zone">
+      <h3 className="step-zone-heading">Station Slots <span className="mono">
+        {step.hold_count > 0 ? `${step.hold_count} Hold` : step.occupied_stations.length}</span></h3>
+      {step.active_orders.map(order => <PipelineOrder key={order.order_code} order={order}
+        stationDown={step.down_stations.includes(order.current_execution?.station_code ?? '')} />)}
       {step.available_stations.map(station => <div className="idle-station" key={station}>
         <span><i />{station}</span><small className="mono">{step.hold_count ? 'Standby' : 'Available'}</small>
       </div>)}
+      {step.down_stations.filter(station => !step.occupied_stations.includes(station)).map(station => <div className="idle-station down-station" key={station}>
+        <span><i />{station}</span><small className="mono">Down</small>
+      </div>)}
+    </div>
+    <div className="step-cards queue-zone">
+      <h3 className="step-zone-heading">Waiting in Queue <span className="mono">{step.queued_orders.length}</span></h3>
+      {step.queued_orders.length > 0 ? step.queued_orders.map(order => <PipelineOrder key={order.order_code} order={order} />) :
+        <p className="empty-queue">No orders waiting</p>}
     </div>
   </section>;
 }
@@ -91,9 +103,14 @@ export function ProductionPipeline() {
   return <div className="page pipeline-page">
     <PageHeading title="Sequential Production Pipeline" subtitle="Live station slots, queued orders, and bottleneck alerts across Steps 1–5." />
     {data ? <>
+      <ul className="panel process-legend" aria-label="Process board border legend">
+        <li className="legend-bottleneck">Bottleneck (Urgent, Deficit, or Zero Slots)</li>
+        <li className="legend-hold">Hold (QC / SLA)</li>
+        <li className="legend-queue">Normal Queue</li>
+      </ul>
       <Alerts data={data} />
       <div className="board" aria-label="Sequential process board">{data.steps.map((step, index) =>
-        <StepColumn key={step.code} step={step} bottleneck={data.bottleneck_alerts.includes(step.sequence_number)} last={index === data.steps.length - 1} />)}</div>
+        <StepColumn key={step.code} step={step} last={index === data.steps.length - 1} />)}</div>
     </> : <QueryMessage error={query.error} retry={() => void query.refetch()} />}
   </div>;
 }

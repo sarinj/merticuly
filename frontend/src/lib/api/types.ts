@@ -93,17 +93,32 @@ export interface Order {
   current_execution: Execution | null;
 }
 export interface OrderDetail extends Order {
-  stations: {code: string; occupied: boolean}[];
+  stations: {code: string; occupied: boolean; is_down: boolean}[];
   progress: (Step & {status: Status | 'COMPLETED' | 'REWORKED' | null})[];
-  audit_events: {id: number; event_type: string; step: Step | null; title: string; detail: string; operator_id: number | null; operator_name: string; resource_summary_badge: string; created_at: string}[];
+  audit_events: OrderAuditEvent[];
+}
+export interface OrderAuditEvent {
+  id: number;
+  event_type: string;
+  step: Step | null;
+  title: string;
+  detail: string;
+  operator_id: number | null;
+  operator_name: string;
+  station_code: string | null;
+  lots: {resource_code: ResourceCode; lot_number: string; quantity: Quantity; unit: Unit}[];
+  resource_summary_badge: string;
+  created_at: string;
 }
 export interface FloorStep extends Step {
   occupied_stations: string[];
   available_stations: string[];
+  down_stations: string[];
   active_orders: Order[];
   queued_orders: Order[];
   active_count: number;
   hold_count: number;
+  is_bottleneck: boolean;
 }
 export interface Dashboard {
   active_count: number;

@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, Search } from 'lucide-react';
 import type { ColumnDef, SortingState } from '@tanstack/react-table';
-import { implants, Status, type Filters, type Order, type OrdersPage } from '@/lib/api/types';
+import { implants, materialShortNames, Status, type Filters, type Order, type OrdersPage } from '@/lib/api/types';
 import { useOrders } from '@/lib/hooks/use-mes-queries';
 import { useOpenOrder } from '@/components/layout/order-overlay';
 import { Button } from '@/components/ui/button';
@@ -17,16 +17,15 @@ const tabs = [
   [Status.ON_HOLD, 'Quality Hold', 'hold'], [Status.QUEUED, 'Queued', 'queued'], [Status.DISPATCHED, 'Dispatched', 'dispatched'],
 ] as const;
 
-function OrderTrace({order}: {order: Order}) {
+function OrderMaterial({order}: {order: Order}) {
   const deficit = order.current_execution?.requirements?.find(row => Number(row.deficit) > 0);
-  const material = order.implant_category === 'CRANIAL_PEEK' ? 'PEEK' : 'Ti-6Al-4V';
-  const lots = order.current_execution?.requirements?.flatMap(row => Object.keys(row.reserved_lots)) ?? [];
-  const traceLot = lots.length === 1 ? lots[0] : lots.length > 1 ? `${lots.length} reserved lots` : null;
-  const trace = order.udi_code || (order.status === Status.IN_PROGRESS && [2, 5].includes(order.current_step.sequence_number) && traceLot) || order.active_material_lot ||
-    (order.status === Status.QUEUED && order.current_step.sequence_number === 1 ? 'Step 1: Digital CAD' : null) ||
-    (order.priority === 'URGENT' ? 'Urgent Surgery' : 'Standard Queue');
-  return <>{order.implant_name}<small className={`cell-note mono ${deficit ? 'text-danger' : ''}`}>{material} · {deficit ?
-    `Stock Lock (−${amount(deficit.deficit, deficit.unit)} Deficit)` : trace}</small></>;
+  const material = materialShortNames[deficit?.resource_code ?? (order.implant_category === 'CRANIAL_PEEK' ? 'PEEK_FILAMENT' : 'TI_POWDER')];
+  const cad = order.current_step.sequence_number === 1;
+  const priority = order.priority === 'URGENT' ? 'Urgent Surgery' : cad ? 'Standard Queue' : 'Standard';
+  const detail = deficit ? `Stock Lock (−${amount(deficit.deficit, deficit.unit)} Deficit)` :
+    order.udi_code || (order.status === Status.QUEUED && cad ? 'Step 1: Digital CAD' : priority);
+  return <><span className="order-implant-name">{order.implant_name}</span>
+    <small className={`cell-note mono ${deficit ? 'text-danger' : ''}`}>{material} · {detail}</small></>;
 }
 
 function OrderStage({order}: {order: Order}) {
@@ -55,7 +54,7 @@ function OrdersDirectoryTable({data, sorting, setSorting}: OrdersDirectoryTableP
   const columns = useMemo<ColumnDef<Order>[]>(() => [
     {accessorKey: 'order_code', header: 'Order ID', cell: ({row}) => <button className="order-link mono" onClick={() => open(row.original.order_code)}>{row.original.order_code}</button>},
     {accessorKey: 'case_reference', header: 'Case Ref', cell: ({row}) => <small className="mono whitespace-nowrap">{row.original.case_reference}</small>},
-    {accessorKey: 'implant_category', header: 'Implant Category & Trace', cell: ({row}) => <OrderTrace order={row.original} />},
+    {accessorKey: 'implant_category', header: 'Implant Category & Material', cell: ({row}) => <OrderMaterial order={row.original} />},
     {id: 'current_step__sequence_number', accessorFn: order => order.current_step.sequence_number, header: 'Current Step', cell: ({row}) => <OrderStage order={row.original} />},
     {accessorKey: 'status', header: 'Status', cell: ({row}) => <StatusBadge status={row.original.status} />},
     {accessorKey: 'target_delivery_date', header: 'Due Date', cell: ({row: {original: order}}) => <time dateTime={order.target_delivery_date}
@@ -89,7 +88,7 @@ export function OrdersDirectory({initialSearch}: {initialSearch: string}) {
   };
 
   return <div className="page orders-page">
-    <PageHeading title="Orders Directory" subtitle="Manufacturing order registry for active, held, queued, and dispatched implants.">
+    <PageHeading title="Orders Directory" subtitle="Complete manufacturing order registry across active, held, queued, and dispatched implants.">
       {data && <small className="mono whitespace-nowrap">Showing {data.results.length} of {data.count} orders</small>}
     </PageHeading>
     <section className="panel order-filters" aria-label="Order filters">
@@ -99,12 +98,12 @@ export function OrdersDirectory({initialSearch}: {initialSearch: string}) {
           setPage(1);
         }}>{label}{data && ` (${data.facets[facet]})`}</button>)}
       </div>
-      <div className="filter-control">Step
+      <div className="filter-control order-step-filter">Step
         <SelectControl aria-label="Filter orders by step" value={step || 'all'}
           onValueChange={value => {setStep(value === 'all' ? '' : value); setPage(1);}}
           options={[{value: 'all', label: 'All Steps'}, ...[1, 2, 3, 4, 5].map(number => ({value: String(number), label: `Step ${number}`}))]} />
       </div>
-      <div className="filter-control">Implant Category
+      <div className="filter-control order-implant-filter">Implant Category
         <SelectControl aria-label="Filter orders by implant category" value={implant || 'all'}
           onValueChange={value => {setImplant(value === 'all' ? '' : value); setPage(1);}}
           options={[{value: 'all', label: 'All Categories'}, ...Object.entries(implants).map(([value, label]) => ({value, label}))]} />
