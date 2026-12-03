@@ -11,7 +11,7 @@ from .models import (
 
 
 def order_queryset(history=False):
-    executions = OrderStepExecution.objects.select_related("step").order_by("step__sequence_number", "attempt_number")
+    executions = OrderStepExecution.objects.select_related("step", "held_by").order_by("step__sequence_number", "attempt_number")
     if not history:
         executions = executions.exclude(status__in=[ExecutionStatus.COMPLETED, ExecutionStatus.REWORKED])
     return ManufacturingOrder.objects.select_related("current_step").prefetch_related(
@@ -74,7 +74,7 @@ def execution_data(execution):
     return {
         "attempt_number": execution.attempt_number, "status": execution.status, "station_code": execution.station_code,
         "queued_at": execution.queued_at, "started_at": execution.started_at, "completed_at": execution.completed_at,
-        "hold_reason": execution.hold_reason, "held_by_operator": execution.held_by_operator,
+        "hold_reason": execution.hold_reason, "held_by_operator": execution.held_by.name if execution.held_by else execution.held_by_operator,
         "qa_verified": execution.qa_verified, "reserved_snapshot": execution.reserved_snapshot,
     }
 
@@ -178,7 +178,7 @@ def order_detail(order):
     occupied = set(OrderStepExecution.objects.filter(
         step_id=order.current_step_id, status__in=OCCUPIED).values_list("station_code", flat=True))
     current = next(step for step in steps if step.pk == order.current_step_id)
-    events = OrderAuditEvent.objects.filter(order=order).select_related("step")
+    events = OrderAuditEvent.objects.filter(order=order).select_related("step", "operator")
     latest = {row.step_id: row.status for row in order.loaded_executions}
     return {
         **payload,
@@ -186,7 +186,8 @@ def order_detail(order):
         "progress": [{**step_data(step), "status": latest.get(step.pk) if
                       step.sequence_number <= current.sequence_number else None} for step in steps],
         "audit_events": [{
-            "id": event.pk, "event_type": event.event_type, "operator_id": event.operator_id, "title": event.title,
+            "id": event.pk, "event_type": event.event_type, "operator_id": event.operator_id,
+            "operator_name": event.operator.name if event.operator else event.operator_code_snapshot, "title": event.title,
             "detail": event.detail,
             "resource_summary_badge": "" if event.resource_summary_badge == "No physical stock consumed at this stage"
             else event.resource_summary_badge,
@@ -258,5 +259,6 @@ def ledger_data(log):
         "resource_code": log.resource.code, "resource_name": log.resource.name, "unit": log.resource.unit,
         "quantity_consumed": log.quantity_consumed, "station_code": log.station_code,
         "lot_number_snapshot": log.lot_number_snapshot, "operator_id": log.operator_id,
+        "operator_name": log.operator.name if log.operator else log.operator_code_snapshot,
         "split_index": log.split_index, "split_count": log.split_count, "lot_closed": log.lot_closed,
     }

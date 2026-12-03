@@ -7,7 +7,7 @@ import { ArrowRight, CirclePause, LockKeyhole, Plus, X } from 'lucide-react';
 import type { z } from 'zod';
 import { materialShortNames, type OrderDetail, type Requirement } from '@/lib/api/types';
 import { useCompleteStep, useHoldOrder, useResolveHold, useStartStep } from '@/lib/hooks/use-mes-mutations';
-import { completeStepSchema, holdOrderSchema, resumeOrderSchema, reworkOrderSchema, startStepSchema } from '@/lib/schemas/mes-schemas';
+import { completeStepSchema, holdOrderSchema, reworkOrderSchema, startStepSchema } from '@/lib/schemas/mes-schemas';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SelectControl } from '@/components/ui/select';
@@ -18,9 +18,9 @@ import { amount } from '@/components/ui/mes';
 export function StartStep({order}: {order: OrderDetail}) {
   const mutation = useStartStep(order.order_code);
   const free = order.stations.find(station => !station.occupied);
-  const {register, handleSubmit, control, formState: {errors}} = useForm({
+  const {handleSubmit, control, formState: {errors}} = useForm({
     resolver: zodResolver(startStepSchema),
-    defaultValues: {station_code: free?.code ?? '', operator_id: ''},
+    defaultValues: {station_code: free?.code ?? ''},
   });
   const selected = useWatch({control, name: 'station_code'});
   const occupiedCount = order.stations.filter(station => station.occupied).length;
@@ -44,7 +44,6 @@ export function StartStep({order}: {order: OrderDetail}) {
                 label: `${station.code} (${station.occupied ? 'Occupied' : 'Available'})`, disabled: station.occupied}))}
               value={field.value} onValueChange={field.onChange} onBlur={field.onBlur} ref={field.ref} />} />
         </Field>
-        <Field label="Operator ID *" error={errors.operator_id?.message}><Input placeholder="OP-ENG-04" {...register('operator_id')} /></Field>
       </div>
       {order.current_execution?.requirements?.length ? <div className="resource-pills">{order.current_execution.requirements.map(row =>
         <span key={row.resource_code}>{amount(row.baseline_quantity, row.unit)} {row.name}</span>)}</div> :
@@ -62,7 +61,6 @@ function HoldForm({code, cancel}: {code: string; cancel: () => void}) {
   const {register, handleSubmit, formState: {errors}} = useForm<z.input<typeof holdOrderSchema>>({resolver: zodResolver(holdOrderSchema)});
   return <form className="form-stack hold-form" onSubmit={handleSubmit(values => mutation.mutate(values))}>
     <Field label="Hold Reason" error={errors.hold_reason?.message}><Textarea rows={2} placeholder="CMM +0.04mm variance" {...register('hold_reason')} /></Field>
-    <Field label="Operator ID *" error={errors.operator_id?.message}><Input placeholder="OP-QC-03" {...register('operator_id')} /></Field>
     <FormError error={mutation.error} />
     <div className="form-buttons"><Button variant="outline" onClick={cancel}>Cancel</Button>
       <Button variant="warning" type="submit" disabled={mutation.isPending}>Confirm Quality Hold</Button></div>
@@ -79,26 +77,21 @@ export function CompleteStep({order, requirements}: {order: OrderDetail; require
     defaultValues: {consumptions: requirements.flatMap(row =>
       Object.entries(row.reserved_lots).map(([lot, quantity]) => ({
         resource_code: row.resource_code, lot_number: lot, actual_quantity: Number(quantity),
-      }))), operator_id: ''},
+      })))},
   });
   const {fields, append, remove} = useFieldArray({control, name: 'consumptions'});
   const consumptions = useWatch({control, name: 'consumptions'});
   const materialStep = requirements.length > 0;
-  const operator = <Field label="Operator ID *" error={errors.operator_id?.message}>
-    <Input placeholder="OP-AM-12" {...register('operator_id')} />
-  </Field>;
   return <section className="action-panel">
     <div className="section-heading"><h3>{materialStep ? 'Confirm Material Consumption & Advance' : 'Verify Step & Advance'}</h3>
       <span className="mono text-primary">{final ? 'Final UDI dispatch' : `Step ${sequence} → Step ${sequence + 1}`}</span></div>
     <form className="form-stack" onSubmit={handleSubmit(values => mutation.mutate({...values, qa_verified: true}))}>
       {!materialStep && <p className="muted">No physical stock consumed at this stage</p>}
-      {materialStep ? <div className="form-grid">
-        {operator}
-        <Field label="Required Material">
-          <Input readOnly value={requirements.map(material =>
-            `${amount(material.reserved_quantity ?? material.baseline_quantity, material.unit)} ${materialShortNames[material.resource_code]}`).join(' · ')} />
-        </Field>
-      </div> : operator}
+      {materialStep && <div className="required-material">
+        <span>Required Material</span>
+        <strong className="mono">{requirements.map(material =>
+          `${amount(material.reserved_quantity ?? material.baseline_quantity, material.unit)} ${materialShortNames[material.resource_code]}`).join(' · ')}</strong>
+      </div>}
       {requirements.map(material => {
         const rows = fields.flatMap((row, index) => row.resource_code === material.resource_code ? [{row, index}] : []);
         const booked = consumptions.filter(item => item.resource_code === material.resource_code);
@@ -172,7 +165,6 @@ function ReworkForm({order, cancel}: {order: OrderDetail; cancel: () => void}) {
           value={String(field.value)} onValueChange={field.onChange} onBlur={field.onBlur} ref={field.ref} />} />
     </Field>
     <Field label="Rework Instruction" error={errors.rework_note?.message}><Textarea rows={2} {...register('rework_note')} /></Field>
-    <Field label="Operator ID *" error={errors.operator_id?.message}><Input placeholder="OP-QC-03" {...register('operator_id')} /></Field>
     <FormError error={mutation.error} />
     <div className="form-buttons"><Button variant="outline" onClick={cancel}>Cancel</Button>
       <Button variant="warning" type="submit" disabled={mutation.isPending}>Confirm Rework</Button></div>
@@ -182,20 +174,18 @@ function ReworkForm({order, cancel}: {order: OrderDetail; cancel: () => void}) {
 export function ResolveHold({order}: {order: OrderDetail}) {
   const [rework, setRework] = useState(false);
   const mutation = useResolveHold(order.order_code);
-  const {register, handleSubmit, formState: {errors}} = useForm<z.input<typeof resumeOrderSchema>>({resolver: zodResolver(resumeOrderSchema)});
   const execution = order.current_execution;
   return <section className="action-panel hold-panel">
     <h3>Resolve Quality Hold</h3>
     <div className="notice warning"><CirclePause size={17} />{execution?.hold_reason} · Logged by {execution?.held_by_operator}</div>
     <p className="muted">Station and reservations stay assigned while this order is on hold.</p>
     {rework ? <ReworkForm order={order} cancel={() => setRework(false)} /> :
-      <form className="form-stack" onSubmit={handleSubmit(values => mutation.mutate({...values, action: 'RESUME'}))}>
-        <Field label="Operator ID *" error={errors.operator_id?.message}><Input placeholder="OP-QC-03" {...register('operator_id')} /></Field>
+      <div className="form-stack">
         <FormError error={mutation.error} />
         <div className="form-buttons">
-          <Button type="submit" disabled={mutation.isPending}>Resume Current Step</Button>
+          <Button onClick={() => mutation.mutate({action: 'RESUME'})} disabled={mutation.isPending}>Resume Current Step</Button>
           {order.current_step.sequence_number > 1 && <Button variant="warning" disabled={mutation.isPending} onClick={() => setRework(true)}>Send Back to Rework</Button>}
         </div>
-      </form>}
+      </div>}
   </section>;
 }

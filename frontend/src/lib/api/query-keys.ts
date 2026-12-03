@@ -2,6 +2,7 @@ import type { Filters } from './types';
 
 export const mesKeys = {
   all: ['mes'] as const,
+  operators: () => [...mesKeys.all, 'operators'] as const,
   dashboard: () => [...mesKeys.all, 'dashboard'] as const,
   pipeline: () => [...mesKeys.all, 'pipeline'] as const,
   orders: (filters: Filters = {}) => [...mesKeys.all, 'orders', filters] as const,

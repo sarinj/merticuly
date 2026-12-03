@@ -1,13 +1,14 @@
 from django.core.paginator import Paginator
-from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, TextField
-from django.db.models.functions import Cast, Coalesce
+from django.db.models import Count, Exists, F, OuterRef, Q, TextField
+from django.db.models.functions import Cast
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers as fields
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import selectors, serializers, services
-from .models import Implant, MaterialConsumptionLog, MaterialLot, OCCUPIED, OrderStepExecution, Priority, Resource, ResourceCode, Status
+from . import movements, selectors, serializers, services
+from .operators import current_operator, operator_data
+from .models import Implant, MaterialConsumptionLog, OCCUPIED, OrderStepExecution, Priority, Resource, ResourceCode, Status, User
 
 
 class PageFilters(fields.Serializer):
@@ -32,6 +33,10 @@ class LedgerFilters(PageFilters):
     resource = fields.ChoiceField(choices=ResourceCode, required=False)
 
 
+class MovementFilters(LedgerFilters):
+    activity = fields.ChoiceField(choices=movements.ACTIVITIES, required=False)
+
+
 def validate(serializer_class, data):
     serializer = serializer_class(data=data)
     serializer.is_valid(raise_exception=True)
@@ -43,6 +48,14 @@ def paginate(queryset, filters, transform):
     page = paginator.get_page(filters["page"])
     return {"count": paginator.count, "page": page.number, "page_size": paginator.per_page,
             "page_count": paginator.num_pages, "results": [transform(row) for row in page]}
+
+
+class OperatorDirectoryView(APIView):
+    def get(self, request):
+        return Response({
+            "default": operator_data(current_operator()),
+            "operators": [operator_data(user) for user in User.objects.filter(is_active=True)],
+        })
 
 
 class DashboardView(APIView):
@@ -87,7 +100,7 @@ class OrdersView(APIView):
         })
 
     def post(self, request):
-        order = services.create_order(**validate(serializers.CreateOrderSerializer, request.data))
+        order = services.create_order(operator=current_operator(request), **validate(serializers.CreateOrderSerializer, request.data))
         return Response(detail_payload(order.order_code), status=201)
 
 
@@ -110,7 +123,7 @@ class OrderActionView(APIView):
             "hold": (serializers.HoldSerializer, services.hold_order),
             "resolve-hold": (serializers.ResolveHoldSerializer, services.resolve_hold),
         }[self.action_name]
-        service(order_code, **validate(serializer, request.data))
+        service(order_code, operator=current_operator(request), **validate(serializer, request.data))
         return Response(detail_payload(order_code))
 
 
@@ -122,31 +135,33 @@ class AnalyticsView(APIView):
 class LedgerView(APIView):
     def get(self, request):
         filters = validate(LedgerFilters, request.query_params)
-        siblings = MaterialConsumptionLog.objects.filter(
-            step_execution_id=OuterRef("step_execution_id"), resource_id=OuterRef("resource_id"),
-        ).order_by()
-        split_count = siblings.values("step_execution_id").annotate(count=Count("pk")).values("count")
-        prior_count = siblings.filter(pk__lt=OuterRef("pk")).values("step_execution_id").annotate(count=Count("pk")).values("count")
-        closed_lot = MaterialLot.objects.filter(
-            resource_id=OuterRef("resource_id"), lot_number=OuterRef("lot_number_snapshot"),
-            total_stock=F("consumed_total"),
-        )
-        queryset = MaterialConsumptionLog.objects.select_related("order", "step", "resource").annotate(
-            split_count=Subquery(split_count), split_index=Coalesce(Subquery(prior_count), 0) + 1,
-            lot_closed=Exists(closed_lot),
-        )
+        queryset = movements.annotated_consumptions().select_related("order", "step", "resource", "operator")
         if step := filters.get("step"):
             queryset = queryset.filter(step__sequence_number=step)
         if resource := filters.get("resource"):
             queryset = queryset.filter(resource__code=resource)
         if search := filters.get("search"):
             queryset = queryset.filter(Q(order__order_code__icontains=search) | Q(lot_number_snapshot__icontains=search) |
-                                       Q(operator_id__icontains=search) | Q(station_code__icontains=search) |
+                                       Q(operator__name__icontains=search) | Q(operator_code_snapshot__icontains=search) | Q(station_code__icontains=search) |
                                        Q(resource__name__icontains=search))
         return Response(paginate(queryset.order_by("-logged_at", "-pk"), filters, selectors.ledger_data))
 
 
 class ReplenishView(APIView):
     def post(self, request):
-        pool = services.replenish_stock(**validate(serializers.ReplenishSerializer, request.data))
+        pool = services.replenish_stock(operator=current_operator(request), **validate(serializers.ReplenishSerializer, request.data))
         return Response(selectors.pool_data(pool), status=201)
+
+
+class StockMovementView(APIView):
+    def get(self, request):
+        filters = validate(MovementFilters, request.query_params)
+        return Response(paginate(movements.stock_movements(filters), filters, lambda row: row))
+
+
+class StockAdjustmentView(APIView):
+    def post(self, request):
+        adjustment = services.adjust_stock(
+            operator=current_operator(request), **validate(serializers.StockAdjustmentSerializer, request.data),
+        )
+        return Response({"id": adjustment.pk, "unreserved_available": adjustment.new_unreserved}, status=201)

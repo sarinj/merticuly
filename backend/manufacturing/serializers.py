@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from .models import Implant, Priority, ResourceCode
+from .models import AdjustmentReason, Implant, Priority, ResourceCode
 
 
 class CreateOrderSerializer(serializers.Serializer):
@@ -13,11 +13,7 @@ class CreateOrderSerializer(serializers.Serializer):
     priority = serializers.ChoiceField(choices=Priority)
 
 
-class OperatorSerializer(serializers.Serializer):
-    operator_id = serializers.RegexField(r"\AOP-[A-Z]+-[0-9]{2}\Z", max_length=32)
-
-
-class StartStepSerializer(OperatorSerializer):
+class StartStepSerializer(serializers.Serializer):
     station_code = serializers.CharField(max_length=40)
 
 
@@ -27,7 +23,7 @@ class ConsumptionSerializer(serializers.Serializer):
     actual_quantity = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"))
 
 
-class CompleteStepSerializer(OperatorSerializer):
+class CompleteStepSerializer(serializers.Serializer):
     consumptions = ConsumptionSerializer(many=True, allow_empty=True)
     qa_verified = serializers.BooleanField()
 
@@ -37,11 +33,11 @@ class CompleteStepSerializer(OperatorSerializer):
         return value
 
 
-class HoldSerializer(OperatorSerializer):
+class HoldSerializer(serializers.Serializer):
     hold_reason = serializers.CharField(min_length=5, max_length=240)
 
 
-class ResolveHoldSerializer(OperatorSerializer):
+class ResolveHoldSerializer(serializers.Serializer):
     action = serializers.ChoiceField(choices=["RESUME", "REWORK"])
     target_step_sequence = serializers.IntegerField(min_value=1, max_value=4, required=False)
     rework_note = serializers.CharField(min_length=5, max_length=500, required=False)
@@ -55,7 +51,17 @@ class ResolveHoldSerializer(OperatorSerializer):
         return data
 
 
-class ReplenishSerializer(OperatorSerializer):
+class ReplenishSerializer(serializers.Serializer):
     resource_code = serializers.ChoiceField(choices=ResourceCode)
     quantity_added = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal(".01"))
     lot_number = serializers.CharField(min_length=4, max_length=64)
+    receiving_note = serializers.CharField(max_length=500, required=False, allow_blank=True)
+
+
+class StockAdjustmentSerializer(serializers.Serializer):
+    resource_code = serializers.ChoiceField(choices=ResourceCode)
+    lot_number = serializers.CharField(max_length=64)
+    expected_unreserved = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"))
+    new_unreserved = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"))
+    reason = serializers.ChoiceField(choices=AdjustmentReason)
+    note = serializers.CharField(max_length=500, required=False, allow_blank=True)

@@ -14,7 +14,7 @@ from config.errors import Conflict
 from manufacturing import services
 from manufacturing.models import (
     Event, ExecutionStatus, ManufacturingOrder, MaterialConsumptionLog, Resource,
-    ResourceCode, ResourceReplenishmentLog, Status, StepMaterialRequirement, WorkingStep,
+    ResourceCode, ResourceReplenishmentLog, Status, StepMaterialRequirement, StockAdjustment, User, WorkingStep,
 )
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -38,13 +38,17 @@ def order(number):
     return ManufacturingOrder.objects.get(order_code=f"ORD-2026-{number:03}")
 
 
+def actor(code):
+    return User.objects.get_or_create(operator_code=code, defaults={"name": code, "is_active": False})[0]
+
+
 def finish(current, overrides=None):
     execution = current.step_executions.get(status=Status.IN_PROGRESS)
     actuals = {code: Decimal(value) for code, value in execution.reserved_snapshot.items()}
     actuals.update(overrides or {})
     return services.complete_step(
         current.order_code, [{"resource_code": code, "actual_quantity": value} for code, value in actuals.items()],
-        "OP-AM-12", True,
+        actor("OP-AM-12"), True,
     )
 
 
@@ -94,10 +98,10 @@ def test_start_checks_capacity_then_stock_and_replenishment_unlocks():
     assert response.status_code == 409
     assert response.data["code"] == "station_unavailable"
 
-    services.hold_order(order(82).order_code, "Check fixture alignment", "OP-QC-03")
+    services.hold_order(order(82).order_code, "Check fixture alignment", actor("OP-QC-03"))
     assert client.post(url, payload, format="json").data["code"] == "station_unavailable"
-    services.resolve_hold(order(82).order_code, "REWORK", "OP-QC-03", 1, "Revise fixation geometry")
-    services.replenish_stock(TI, Decimal("500"), "LOT-TI-26120B", "OP-INV-01")
+    services.resolve_hold(order(82).order_code, "REWORK", actor("OP-QC-03"), 1, "Revise fixation geometry")
+    services.replenish_stock(TI, Decimal("500"), "LOT-TI-26120B", actor("OP-INV-01"))
     assert client.post(url, payload, format="json").status_code == 200
     assert ResourceReplenishmentLog.objects.get().quantity_added == 500
     assert pool(TI).active_lot_number == "LOT-TI-26120B"
@@ -131,7 +135,7 @@ def test_complete_records_actuals_and_lot_and_advances():
     assert updated.unreserved_available == Decimal("42.5")
     assert advanced.status == Status.QUEUED and advanced.current_step.sequence_number == 3
     log = current.consumption_logs.get(resource__code=TI)
-    assert (log.lot_number_snapshot, log.station_code, log.operator_id) == ("LOT-TI-26119A", "EOS M290 #02", "OP-AM-12")
+    assert (log.lot_number_snapshot, log.station_code, log.operator_id) == ("LOT-TI-26119A", "EOS M290 #02", actor("OP-AM-12").pk)
 
 
 def test_failed_completion_rolls_back_every_resource_and_log():
@@ -160,12 +164,12 @@ def test_hold_resume_and_rework_preserve_consumption_and_attempts():
     held = order(81)
     before = list(Resource.objects.values_list("consumed_total", "reserved_quantity"))
     log_ids = set(held.consumption_logs.values_list("pk", flat=True))
-    resumed = services.resolve_hold(held.order_code, "RESUME", "OP-QC-03")
+    resumed = services.resolve_hold(held.order_code, "RESUME", actor("OP-QC-03"))
     assert resumed.step_executions.get(status=Status.IN_PROGRESS).station_code == "Zeiss CMM #01"
     assert list(Resource.objects.values_list("consumed_total", "reserved_quantity")) == before
-    services.hold_order(held.order_code, "Variance still present", "OP-QC-03")
+    services.hold_order(held.order_code, "Variance still present", actor("OP-QC-03"))
     assert list(Resource.objects.values_list("consumed_total", "reserved_quantity")) == before
-    reworked = services.resolve_hold(held.order_code, "REWORK", "OP-QC-03", 2, "Revise fixation geometry")
+    reworked = services.resolve_hold(held.order_code, "REWORK", actor("OP-QC-03"), 2, "Revise fixation geometry")
     assert reworked.status == Status.QUEUED
     assert reworked.current_step.sequence_number == 2
     assert reworked.step_executions.get(status=Status.QUEUED).attempt_number == 2
@@ -185,7 +189,7 @@ def test_concurrent_starts_compete_for_one_station():
         close_old_connections()
         try:
             barrier.wait(timeout=5)
-            return services.start_step(code, "CAD-WS-02", "OP-ENG-04").status
+            return services.start_step(code, "CAD-WS-02", actor("OP-ENG-04")).status
         except Conflict as exc:
             return exc.get_codes()
         finally:
@@ -216,7 +220,7 @@ def test_api_filters_and_validation_use_live_records():
 def test_material_free_step_requires_qa_and_writes_no_ledger(number, completed_step):
     current = order(number)
     if current.status == Status.ON_HOLD:
-        services.resolve_hold(current.order_code, "RESUME", "OP-QC-03")
+        services.resolve_hold(current.order_code, "RESUME", actor("OP-QC-03"))
     execution = current.step_executions.get(status=Status.IN_PROGRESS)
     assert execution.reserved_snapshot == {}
     before = list(Resource.objects.values_list("consumed_total", "reserved_quantity"))
@@ -245,10 +249,10 @@ def test_material_step_requires_input_and_logs_the_selected_pack_lot():
     response = client.post(url, {"operator_id": "OP-ST-02", "qa_verified": True, "consumptions": []}, format="json")
     assert response.status_code == 400
     assert pool(PACK).reserved_quantity == 1
-    services.replenish_stock(PACK, Decimal("4"), "LOT-SP-2604", "OP-INV-01")
+    services.replenish_stock(PACK, Decimal("4"), "LOT-SP-2604", actor("OP-INV-01"))
     advanced = services.complete_step(current.order_code, [
         {"resource_code": PACK, "lot_number": "LOT-SP-2604", "actual_quantity": Decimal(1)},
-    ], "OP-ST-02", True)
+    ], actor("OP-ST-02"), True)
     assert advanced.current_step.sequence_number == 4
     assert pool(PACK).consumed_total == 6
     assert pool(PACK).reserved_quantity == 0
@@ -258,9 +262,9 @@ def test_material_step_requires_input_and_logs_the_selected_pack_lot():
 def test_rework_releases_held_pack_without_refunding_raw_material():
     current = order(79)
     pool_before = pool(PEEK).consumed_total
-    services.hold_order(current.order_code, "Check sterilization cycle", "OP-QC-03")
+    services.hold_order(current.order_code, "Check sterilization cycle", actor("OP-QC-03"))
     assert pool(PACK).reserved_quantity == 1
-    reworked = services.resolve_hold(current.order_code, "REWORK", "OP-QC-03", 2, "Repeat fabrication")
+    reworked = services.resolve_hold(current.order_code, "REWORK", actor("OP-QC-03"), 2, "Repeat fabrication")
     assert reworked.step_executions.get(status=Status.QUEUED).attempt_number == 2
     assert pool(PACK).reserved_quantity == 0
     assert pool(PACK).consumed_total == 5
@@ -294,9 +298,9 @@ def test_breakdown_reports_materials_without_merging_titanium_and_peek():
 def prepare_split_order():
     finish(order(82), {TI: Decimal(67)})
     assert pool(TI).unreserved_available == 20
-    services.replenish_stock(TI, Decimal(30), "LOT-TI-SPLIT", "OP-INV-01")
+    services.replenish_stock(TI, Decimal(30), "LOT-TI-SPLIT", actor("OP-INV-01"))
     current = order(83)
-    services.start_step(current.order_code, "EOS M290 #01", "OP-AM-12")
+    services.start_step(current.order_code, "EOS M290 #01", actor("OP-AM-12"))
     return current
 
 
@@ -337,9 +341,9 @@ def test_split_lot_deduction_reconciles_stock_and_writes_two_ledger_entries():
 
 def test_rework_releases_stock_across_every_reserved_lot():
     current = prepare_split_order()
-    services.hold_order(current.order_code, "Review printer setup", "OP-QC-03")
+    services.hold_order(current.order_code, "Review printer setup", actor("OP-QC-03"))
     assert pool(TI).unreserved_available == 2
-    services.resolve_hold(current.order_code, "REWORK", "OP-QC-03", 1, "Repeat design")
+    services.resolve_hold(current.order_code, "REWORK", actor("OP-QC-03"), 1, "Repeat design")
     assert pool(TI).unreserved_available == 50
     assert pool(TI).lots.get(lot_number="LOT-TI-SPLIT").reserved_quantity == 0
     assert pool(TI).lots.get(lot_number="LOT-TI-26119A").reserved_quantity == 48
@@ -354,3 +358,57 @@ def test_inventory_breakdown_keeps_closed_lot_and_active_lot_separate():
         "LOT-TI-26119A", 45, 45,
     )
     assert (closed["lot_number"], closed["consumed_total"], closed["closed"]) == ("LOT-TI-26118C", 105, True)
+
+
+def test_operator_directory_and_selected_user_attribution():
+    client = APIClient()
+    directory = client.get("/api/v1/operators/").data
+    default = directory["default"]
+    assert default["name"] == "Somchai Charoen"
+    switched = next(user for user in directory["operators"] if user["id"] != default["id"])
+    response = client.post("/api/v1/orders/", intake(), format="json", HTTP_X_OPERATOR_ID=str(switched["id"]))
+    assert response.status_code == 201
+    assert response.data["audit_events"][-1]["operator_name"] == switched["name"]
+    current = order(91)
+    endpoint = f"/api/v1/orders/{current.order_code}/start-step/"
+    payload = {"station_code": "CAD-WS-02", "operator_id": "OP-OTHER-01"}
+    assert client.post(endpoint, payload, format="json", HTTP_X_OPERATOR_ID="999999").status_code == 400
+    assert client.post(endpoint, payload, format="json").status_code == 200
+    started = current.step_executions.get(status=Status.IN_PROGRESS)
+    assert started.started_by_id == default["id"]
+
+
+def test_adjustment_receipt_and_deduction_share_a_paginated_ledger():
+    client = APIClient()
+    anucha = actor("OP-AM-08")
+    payload = {
+        "resource_code": TI, "lot_number": "LOT-TI-26119A", "expected_unreserved": "45",
+        "new_unreserved": "42.5", "reason": "CYCLE_COUNT", "note": "Sieve residue loss",
+    }
+    response = client.post("/api/v1/resources/adjust/", payload, format="json", HTTP_X_OPERATOR_ID=str(anucha.pk))
+    assert response.status_code == 201, response.data
+    assert StockAdjustment.objects.get().operator == anucha
+    assert client.post("/api/v1/resources/adjust/", payload, format="json").status_code == 409
+    titanium = pool(TI)
+    assert (titanium.total_stock, titanium.unreserved_available, titanium.reserved_quantity, titanium.consumed_total) == (
+        Decimal("282.5"), Decimal("42.5"), 90, 150,
+    )
+    bad = {**payload, "expected_unreserved": "42.5", "new_unreserved": "-1"}
+    assert client.post("/api/v1/resources/adjust/", bad, format="json").status_code == 400
+    assert client.post("/api/v1/resources/replenish/", {
+        "resource_code": TI, "lot_number": "LOT-TI-RECEIPT", "quantity_added": "500",
+        "receiving_note": "Incoming EOS batch",
+    }, format="json").status_code == 201
+    assert pool(TI).unreserved_available == Decimal("542.5")
+
+    records = client.get("/api/v1/resources/movements/", {"resource": TI, "page_size": 3}).data
+    assert records["count"] > 3
+    assert [entry["kind"] for entry in records["results"]] == ["REPLENISHMENT", "ADJUSTMENT", "CONSUMPTION"]
+    received, adjustment, deduction = records["results"]
+    assert (received["change"], received["ledger_note"], received["operator_name"]) == (
+        500, "Incoming EOS batch", "Somchai Charoen",
+    )
+    assert (adjustment["change"], adjustment["operator_name"]) == (Decimal("-2.5"), "Anucha Prasert")
+    assert deduction["change"] < 0
+    filtered = client.get("/api/v1/resources/movements/", {"activity": "ADJUSTMENT", "search": "residue"}).data
+    assert filtered["count"] == 1

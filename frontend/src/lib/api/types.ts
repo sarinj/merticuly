@@ -95,7 +95,7 @@ export interface Order {
 export interface OrderDetail extends Order {
   stations: {code: string; occupied: boolean}[];
   progress: (Step & {status: Status | 'COMPLETED' | 'REWORKED' | null})[];
-  audit_events: {id: number; event_type: string; step: Step | null; title: string; detail: string; operator_id: string; resource_summary_badge: string; created_at: string}[];
+  audit_events: {id: number; event_type: string; step: Step | null; title: string; detail: string; operator_id: number | null; operator_name: string; resource_summary_badge: string; created_at: string}[];
 }
 export interface FloorStep extends Step {
   occupied_stations: string[];
@@ -150,18 +150,30 @@ export interface Analytics {
   step_breakdown: StepBreakdown[];
   recipe_matrix: Record<Implant, {step_sequence: number; resource_code: ResourceCode; baseline_quantity: Quantity}[]>;
 }
-export interface LedgerRow {
+export interface Operator {
   id: number;
+  operator_code: string;
+  name: string;
+  role: string;
+}
+export interface OperatorDirectory {
+  default: Operator;
+  operators: Operator[];
+}
+export interface StockMovement {
+  id: number;
+  kind: 'CONSUMPTION' | 'REPLENISHMENT' | 'ADJUSTMENT';
   logged_at: string;
   order_code: string;
-  step: Step;
-  resource_name: string;
-  lot_number_snapshot: string;
-  station_code: string;
+  reference: string;
+  activity_label: string;
+  material_name: string;
+  material_lot: string;
   unit: Unit;
-  quantity_consumed: Quantity;
+  change: Quantity;
+  ledger_note: string;
+  operator_name: string;
   split_index: number;
   split_count: number;
   lot_closed: boolean;
-  operator_id: string;
 }

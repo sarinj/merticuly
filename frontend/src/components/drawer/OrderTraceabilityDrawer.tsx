@@ -38,7 +38,7 @@ function Traceability({order}: {order: OrderDetail}) {
         <div><dt>Target Delivery</dt><dd><time dateTime={order.target_delivery_date}>{order.target_delivery_date}</time></dd></div>
       </dl>
       <div key={`${order.current_step.code}-${order.status}-${execution?.attempt_number}`}>{forms[order.status]}</div>
-      <section><h3>Immutable Audit &amp; Material Timeline</h3>
+      <section><h3>Material Timeline</h3>
         <ol className="timeline">{[...order.audit_events].reverse().map(event => {
           const started = event.event_type === 'STEP_STARTED';
           const finished = event.event_type === 'STEP_COMPLETED';
@@ -47,7 +47,7 @@ function Traceability({order}: {order: OrderDetail}) {
             : event.title;
           return <li key={event.id} className={started ? 'timeline-started' : finished ? 'timeline-completed' : undefined}>
           <div className="section-heading"><strong>{title}</strong><time className="mono" dateTime={event.created_at} title="Bangkok time (UTC+7)">{ictTimestamp(event.created_at).time}</time></div>
-          <p>{event.detail}{event.operator_id && <> · <span className="mono">{event.operator_id}</span></>}</p>
+          <p>{event.detail}{event.operator_name && <> · {event.operator_name}</>}</p>
           {event.resource_summary_badge && <span className="timeline-resources mono">{event.resource_summary_badge}</span>}
         </li>;
         })}</ol>

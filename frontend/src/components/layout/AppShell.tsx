@@ -8,6 +8,7 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { makeQueryClient } from '@/lib/api/query-client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { OperatorSwitch } from './OperatorSwitch';
 import { CreateOrderModal } from './CreateOrderModal';
 import { OrderOverlayContext } from './order-overlay';
 import { OrderTraceabilityDrawer } from '@/components/drawer/OrderTraceabilityDrawer';
@@ -43,6 +44,7 @@ export function AppShell({children}: {children: React.ReactNode}) {
             aria-current={pathname === href ? 'page' : undefined}>
             <span className="figma-icon nav-icon"><img src={`/figma/${icon}.svg`} width={size} height={size} alt="" /></span><span>{label}</span>
           </Link>)}</nav>
+          <OperatorSwitch />
         </aside>
         <div className="workspace">
           <header className="utility">

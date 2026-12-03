@@ -85,6 +85,22 @@ class Station(models.Model):
         constraints = [models.UniqueConstraint(fields=["step", "code"], name="unique_step_station")]
 
 
+class User(models.Model):
+    operator_code = models.CharField(max_length=32, unique=True)
+    name = models.CharField(max_length=100)
+    role = models.CharField(max_length=80, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+
+
+class AdjustmentReason(models.TextChoices):
+    CYCLE_COUNT = "CYCLE_COUNT", "Cycle Count Variance"
+    SCRAP = "SCRAP", "Scrap / Damage"
+    OTHER = "OTHER", "Other Stock Correction"
+
+
 class Resource(models.Model):
     code = models.CharField(max_length=20, unique=True, choices=ResourceCode)
     name = models.CharField(max_length=80)
@@ -184,10 +200,13 @@ class OrderStepExecution(models.Model):
     status = models.CharField(max_length=12, choices=ExecutionStatus, default=ExecutionStatus.QUEUED)
     station_code = models.CharField(max_length=40, blank=True)
     started_by_operator = models.CharField(max_length=32, blank=True)
+    started_by = models.ForeignKey(User, on_delete=models.PROTECT, null=True, related_name="+")
     completed_by_operator = models.CharField(max_length=32, blank=True)
+    completed_by = models.ForeignKey(User, on_delete=models.PROTECT, null=True, related_name="+")
     qa_verified = models.BooleanField(default=False)
     hold_reason = models.CharField(max_length=240, blank=True)
     held_by_operator = models.CharField(max_length=32, blank=True)
+    held_by = models.ForeignKey(User, on_delete=models.PROTECT, null=True, related_name="+")
     rework_note = models.CharField(max_length=500, blank=True)
     reserved_snapshot = models.JSONField(default=dict)
     reserved_lots = models.JSONField(default=dict)
@@ -214,7 +233,8 @@ class MaterialConsumptionLog(models.Model):
     quantity_consumed = quantity()
     station_code = models.CharField(max_length=40)
     lot_number_snapshot = models.CharField(max_length=64, blank=True)
-    operator_id = models.CharField(max_length=32)
+    operator = models.ForeignKey(User, on_delete=models.PROTECT, null=True, related_name="+")
+    operator_code_snapshot = models.CharField(max_length=32)
     logged_at = models.DateTimeField(default=timezone.now, db_index=True)
 
     class Meta:
@@ -228,19 +248,41 @@ class MaterialConsumptionLog(models.Model):
 class ResourceReplenishmentLog(models.Model):
     resource = models.ForeignKey(Resource, on_delete=models.PROTECT, related_name="replenishment_logs")
     quantity_added = quantity()
+    receiving_note = models.CharField(max_length=500, blank=True)
     lot_number = models.CharField(max_length=64)
-    operator_id = models.CharField(max_length=32)
+    operator = models.ForeignKey(User, on_delete=models.PROTECT, null=True, related_name="+")
+    operator_code_snapshot = models.CharField(max_length=32)
     logged_at = models.DateTimeField(default=timezone.now)
 
     class Meta:
         constraints = [models.CheckConstraint(condition=Q(quantity_added__gt=0), name="positive_replenishment")]
 
 
+class StockAdjustment(models.Model):
+    lot = models.ForeignKey(MaterialLot, on_delete=models.PROTECT, related_name="adjustments")
+    operator = models.ForeignKey(User, on_delete=models.PROTECT, related_name="+")
+    reason = models.CharField(max_length=20, choices=AdjustmentReason)
+    note = models.CharField(max_length=500, blank=True)
+    previous_unreserved = quantity()
+    new_unreserved = quantity()
+    logged_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(previous_unreserved__gte=0, new_unreserved__gte=0)
+                & ~Q(previous_unreserved=F("new_unreserved")),
+                name="valid_stock_adjustment_counts",
+            ),
+        ]
+
+
 class OrderAuditEvent(models.Model):
     order = models.ForeignKey(ManufacturingOrder, on_delete=models.PROTECT, related_name="audit_events")
     event_type = models.CharField(max_length=20, choices=Event)
     step = models.ForeignKey(WorkingStep, on_delete=models.PROTECT, null=True)
-    operator_id = models.CharField(max_length=32, blank=True)
+    operator = models.ForeignKey(User, on_delete=models.PROTECT, null=True, related_name="+")
+    operator_code_snapshot = models.CharField(max_length=32, blank=True)
     title = models.CharField(max_length=100)
     detail = models.TextField()
     resource_summary_badge = models.CharField(max_length=240, blank=True)

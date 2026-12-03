@@ -1,9 +1,9 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, PlusSquare, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, PlusSquare, Search, SlidersHorizontal } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { type Filters, type InventoryPool, type LedgerRow, type MaterialLot, type Pool, type StepBreakdown } from '@/lib/api/types';
+import { type Filters, type InventoryPool, type StockMovement, type MaterialLot, type Pool } from '@/lib/api/types';
 import { ictTimestamp } from '@/lib/ict';
 import { useResourceAnalytics, useResourceLedger } from '@/lib/hooks/use-mes-queries';
 import { useOpenOrder } from '@/components/layout/order-overlay';
@@ -13,6 +13,7 @@ import { SelectControl } from '@/components/ui/select';
 import { DataTable, Pagination } from '@/components/ui/DataTable';
 import { AllocationLegend, amount, Badge, PageHeading, QueryMessage, stageTone } from '@/components/ui/mes';
 import { ResourcePoolCard } from './PoolAllocation';
+import { AdjustLotStockModal } from './AdjustLotStockModal';
 import { ReplenishResourceModal } from './ReplenishResourceModal';
 
 interface MaterialRow {
@@ -64,65 +65,79 @@ function MaterialBreakdownTable({pools}: {pools: InventoryPool[]}) {
   </section>;
 }
 
-function ResourceConsumptionLedgerTable({pools, steps}: {pools: Pool[]; steps: StepBreakdown[]}) {
+function StockMovementLedger({pools}: {pools: Pool[]}) {
   const [search, setSearch] = useState('');
   const [resource, setResource] = useState('');
-  const [step, setStep] = useState('');
+  const [activity, setActivity] = useState('');
   const [page, setPage] = useState(1);
   const filters: Filters = {
     ...(search.trim() ? {search: search.trim()} : {}), ...(resource ? {resource} : {}),
-    ...(step ? {step} : {}), ...(page > 1 ? {page} : {}),
+    ...(activity ? {activity} : {}), ...(page > 1 ? {page} : {}),
   };
   const query = useResourceLedger(filters);
   const open = useOpenOrder();
-  const columns = useMemo<ColumnDef<LedgerRow>[]>(() => [
-    {accessorKey: 'logged_at', header: 'Timestamp', cell: ({row}) => {
+  const columns = useMemo<ColumnDef<StockMovement>[]>(() => [
+    {accessorKey: 'logged_at', header: 'Time', cell: ({row}) => {
       const timestamp = ictTimestamp(row.original.logged_at);
       return <time className="mono whitespace-nowrap" dateTime={row.original.logged_at}
-        title={`${timestamp.date} ${timestamp.time} Bangkok time (UTC+7)`}>
-        {timestamp.time}
-      </time>;
+        title={`${timestamp.date} ${timestamp.time} Bangkok time (UTC+7)`}>{timestamp.time}</time>;
     }},
-    {accessorKey: 'order_code', header: 'Order ID', cell: ({row}) => <button className="order-link mono" onClick={() => open(row.original.order_code)}>{row.original.order_code}</button>},
-    {id: 'step', header: 'Step', cell: ({row: {original: {step}}}) => `Step ${step.sequence_number} · ${step.short_name}`},
-    {accessorKey: 'resource_name', header: 'Material & Lot #', cell: ({row: {original: item}}) =>
-      <div className="ledger-material"><small className="mono">{item.resource_name} · {item.lot_number_snapshot || item.station_code}</small>
+    {accessorKey: 'reference', header: 'Order / Ref', cell: ({row: {original: item}}) => item.order_code
+      ? <button className="order-link mono" onClick={() => open(item.order_code)}>{item.reference}</button>
+      : <span>{item.reference}</span>},
+    {accessorKey: 'activity_label', header: 'Activity / Step'},
+    {accessorKey: 'material_name', header: 'Material & Lot #', cell: ({row: {original: item}}) =>
+      <div className="ledger-material"><small className="mono">{item.material_name} · {item.material_lot}</small>
         {(item.split_count > 1 || item.lot_closed) && <Badge>
           {[item.split_count > 1 ? `Split ${item.split_index}/${item.split_count}` : '', item.lot_closed ? 'Lot Closed' : ''].filter(Boolean).join(' · ')}
         </Badge>}</div>},
-    {accessorKey: 'quantity_consumed', header: 'Quantity Deducted', cell: ({row}) => <span className="mono whitespace-nowrap">{Number(row.original.quantity_consumed) > 0 ? '−' : ''}{amount(row.original.quantity_consumed, row.original.unit)}</span>},
-    {accessorKey: 'operator_id', header: 'Operator ID', cell: ({row}) => <small className="mono">{row.original.operator_id}</small>},
+    {accessorKey: 'change', header: 'Change', cell: ({row: {original: item}}) => {
+      const change = Number(item.change);
+      const tone = change > 0 ? 'text-success' : item.kind === 'ADJUSTMENT' ? 'text-warning' : '';
+      return <span className={`mono whitespace-nowrap ${tone}`}>
+        {change > 0 ? '+' : change < 0 ? '−' : ''}{amount(Math.abs(change), item.unit)}
+      </span>;
+    }},
+    {accessorKey: 'ledger_note', header: 'Note', cell: ({row}) => row.original.ledger_note || '—'},
+    {accessorKey: 'operator_name', header: 'Operator', cell: ({row}) => row.original.operator_name || '—'},
   ], [open]);
 
   return <section aria-busy={query.isFetching}>
-    <div className="section-heading ledger-heading"><div className="ledger-title"><h2>Material Consumption Ledger</h2>
+    <div className="section-heading ledger-heading"><div className="ledger-title"><h2>Stock Movement Ledger</h2>
       {query.data && <Badge><span className="mono">{query.data.count} {query.data.count === 1 ? 'entry' : 'entries'}</span></Badge>}</div>
       <div className="ledger-filters">
-        <label className="search-field"><Search size={15} /><Input type="search" aria-label="Search consumption ledger" placeholder="Order ID or Lot #…" value={search} maxLength={100}
+        <label className="search-field"><Search size={15} /><Input type="search" aria-label="Search stock movements" placeholder="Order, Ref, or Lot #…" value={search} maxLength={100}
           onChange={event => {setSearch(event.target.value); setPage(1);}} /></label>
         <SelectControl aria-label="Filter ledger by resource" value={resource || 'all'}
           onValueChange={value => {setResource(value === 'all' ? '' : value); setPage(1);}}
           options={[{value: 'all', label: 'All Materials'}, ...pools.map(pool => ({value: pool.code, label: pool.name}))]} />
-        <SelectControl aria-label="Filter ledger by step" value={step || 'all'}
-          onValueChange={value => {setStep(value === 'all' ? '' : value); setPage(1);}}
-          options={[{value: 'all', label: 'All Steps'}, ...steps.map(({step: stage}) =>
-            ({value: String(stage.sequence_number), label: `Step ${stage.sequence_number}`}))]} />
+        <SelectControl aria-label="Filter ledger by activity" value={activity || 'all'}
+          onValueChange={value => {setActivity(value === 'all' ? '' : value); setPage(1);}}
+          options={[
+            {value: 'all', label: 'All Activity'}, {value: 'CONSUMPTION', label: 'Consumption'},
+            {value: 'REPLENISHMENT', label: 'Replenishment'}, {value: 'ADJUSTMENT', label: 'Stock Adjustment'},
+          ]} />
       </div>
     </div>
     {query.data ? <>
-      <DataTable data={query.data.results} columns={columns} label="Material Consumption Ledger" />
+      <DataTable data={query.data.results} columns={columns} label="Stock Movement Ledger" />
       <Pagination page={query.data.page} pageCount={query.data.page_count} count={query.data.count} busy={query.isPlaceholderData} onPage={setPage} />
     </> : <QueryMessage error={query.error} retry={() => void query.refetch()} />}
   </section>;
 }
 
 export function ResourceAnalytics() {
-  const [replenish, setReplenish] = useState(false);
+  const [stockAction, setStockAction] = useState<'replenish' | 'adjust' | null>(null);
   const query = useResourceAnalytics();
   const data = query.data;
   return <div className="page resources-page">
     <PageHeading title="Resource & Inventory Monitor" subtitle="Discrete biomaterial lots, sterilization consumables, and UDI packaging kit reservations across Steps 1–5.">
-      <Button variant="outline" className="text-primary" disabled={!data?.resource_pools.length} onClick={() => setReplenish(true)}><PlusSquare size={16} />Replenish Stock</Button>
+      <div className="inventory-actions">
+        <Button variant="outline" disabled={!data?.resource_pools.some(pool => pool.lots.some(lot => !lot.closed))}
+          onClick={() => setStockAction('adjust')}><SlidersHorizontal size={16} />Adjust Stock</Button>
+        <Button variant="outline" className="text-primary" disabled={!data?.resource_pools.length}
+          onClick={() => setStockAction('replenish')}><PlusSquare size={16} />Replenish Stock</Button>
+      </div>
     </PageHeading>
     {data ? <>
       <section>
@@ -130,8 +145,9 @@ export function ResourceAnalytics() {
         <div className="pool-grid">{data.resource_pools.map(pool => <ResourcePoolCard key={pool.code} pool={pool} />)}</div>
       </section>
       <MaterialBreakdownTable pools={data.resource_pools} />
-      <ResourceConsumptionLedgerTable pools={data.resource_pools} steps={data.step_breakdown} />
-      {replenish && <ReplenishResourceModal pools={data.resource_pools} close={() => setReplenish(false)} />}
+      <StockMovementLedger pools={data.resource_pools} />
+      {stockAction === 'replenish' && <ReplenishResourceModal pools={data.resource_pools} close={() => setStockAction(null)} />}
+      {stockAction === 'adjust' && <AdjustLotStockModal pools={data.resource_pools} close={() => setStockAction(null)} />}
     </> : <QueryMessage error={query.error} retry={() => void query.refetch()} />}
   </div>;
 }

@@ -510,3 +510,35 @@ h3, .metric h3, .dashboard-pool strong, .capacity-card strong { font-weight: 600
 .timeline .timeline-started::before { background: var(--medical-cyan); }
 .timeline .timeline-completed strong { color: var(--success); }
 .timeline .timeline-completed::before { background: #059669; }
+
+.rail { display: flex; flex-direction: column; }
+.operator-picker { margin-top: auto; padding: 12px; border-top: 1px solid var(--line); }
+.operator-picker .operator-switch { border: 0; padding: 4px; gap: 8px; min-width: 0; text-align: left; }
+.operator-switch .operator-avatar {
+  position: relative; flex: 0 0 auto; width: 34px; height: 34px; display: grid; place-items: center;
+  overflow: visible; border-radius: 50%; color: #075985; background: #e0f2fe; font-size: 11px; font-weight: 700;
+}
+.operator-avatar::after { position: absolute; bottom: -1px; right: -1px; height: 12px; width: 12px; border: 2px solid white; border-radius: 50%; background: #059669; content: ''; }
+.operator-switch .operator-details { flex: 1; }
+.operator-details strong, .operator-details small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.operator-details small { color: var(--muted); font-weight: 400; }
+.inventory-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.inventory-actions .button:first-child { border-color: var(--line); }
+.stock-balance, .required-material { padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.stock-balance dt, .required-material > span { color: var(--muted); font-size: 11px; }
+.stock-balance dd { @apply font-mono; font-weight: 650; font-size: 18px; }
+.required-material { display: flex; justify-content: space-between; gap: 8px; background: white; }
+.required-material strong { font-size: 12px; }
+.variance { display: block; min-height: 36px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.variance.text-warning { background: #fffbeb; border-color: #fbbf24; }
+.variance.text-success { background: #ecfdf5; border-color: #a7f3d0; }
+
+@media (max-width: 950px) {
+  .operator-picker { padding: 8px; }
+  .operator-picker .operator-switch { justify-content: center; }
+  .operator-switch .operator-details, .operator-switch > svg { display: none; }
+}
+@media (max-width: 680px) {
+  .rail { flex-direction: row; }
+  .operator-picker { margin-top: 0; margin-left: auto; border-top: 0; padding: 4px; }
+}

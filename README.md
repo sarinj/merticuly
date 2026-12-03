@@ -46,10 +46,10 @@ Django reads `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST
 ## Use the demo
 
 1. Open **New Manufacturing Order** and enter an anonymized case reference, hospital code, implant category, due date, and priority. Review the estimated allocation for all five steps before submitting.
-2. Open a queued order from the pipeline or directory. Select an available station and enter an operator ID such as `OP-ENG-04`.
+2. Open a queued order from the pipeline or directory. Choose your operator from the sidebar, select an available station, and start work.
 3. Open the order again, select each lot you used, and enter the quantity from each. Choose **Split Across Second Lot** to add a lot. Confirm to deduct stock and record operator verification. Steps 1–4 queue the next step. Step 5 generates a UDI and dispatches the order.
 4. Open `ORD-2026-081` to see a seeded quality hold. Resume at the same station or send the order to an earlier step for a new attempt.
-5. On **Resource & Inventory**, replenish titanium to clear the stock deficit on `ORD-2026-083`. A printer slot must also open before the step can start. Use the consumption ledger to find the corresponding order, lot, station, or operator.
+5. On **Resource & Inventory**, replenish titanium to clear the stock deficit on `ORD-2026-083`. A printer slot must also open before the step can start. Use **Adjust Stock** to record a lot count correction. Search the **Stock Movement Ledger** for consumption, receiving, and adjustments by order, lot, or operator.
 
 ## Architecture
 
@@ -59,7 +59,7 @@ The four pools hold titanium powder, PEEK filament, autoclave sterile packs, and
 
 Django REST Framework validates requests. Django ORM transactions lock the order, relevant step and station, and resource and lot rows before making state changes. The step reserves the oldest available lots first. Completion records a separate ledger entry for every lot used and releases any unused reservation. PostgreSQL constraints enforce pool balances, unique attempts, and station occupancy. The API appends consumption and audit records as part of the same transactions. Rework releases the held step's reservation while retaining all posted consumption.
 
-This is an assignment prototype for anonymized, synthetic data. Operator IDs are entered as attribution, and there is no login or role-based authorization.
+This is an assignment prototype for anonymized, synthetic data. The sidebar starts with the seeded demo operator, Somchai Charoen. Switching operator applies to subsequent actions in the current browser tab. The API records the selected user on audit and stock movements. Authentication and role-based authorization are outside the prototype scope.
 
 ## Verify
 

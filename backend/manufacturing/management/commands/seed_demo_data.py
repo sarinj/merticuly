@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from manufacturing import services
 from manufacturing.models import (
-    Implant, ManufacturingOrder, MaterialLot, Priority, Resource, ResourceCategory, ResourceCode,
+    Implant, ManufacturingOrder, MaterialLot, Priority, Resource, User, ResourceCategory, ResourceCode,
     Station, Status, StepMaterialRequirement, WorkingStep,
 )
 
@@ -63,6 +63,17 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
+        profiles = {
+            "OP-AM-12": ("Somchai Charoen", "Lead AM Engineer"),
+            "OP-AM-08": ("Anucha Prasert", "AM Engineer"),
+        }
+        users = {}
+        for code in dict.fromkeys((*OPERATORS, *profiles)):
+            name, role = profiles.get(code, (code, ""))
+            users[code], _ = User.objects.get_or_create(
+                operator_code=code,
+                defaults={"name": name, "role": role, "is_active": code in profiles},
+            )
         steps = {}
         for index, (code, name, short, stations) in enumerate(STEPS, 1):
             step, _ = WorkingStep.objects.get_or_create(sequence_number=index, defaults={
@@ -124,7 +135,7 @@ class Command(BaseCommand):
                     start = finish - timedelta(hours=2)
                 elif status == Status.QUEUED and index == last_completed:
                     finish = checkpoint
-                operator = OPERATORS[index - 1]
+                operator = users[OPERATORS[index - 1]]
                 services.start_step(order.order_code, steps[index].station_codes[0], operator, at=start)
                 recipe = matrix[implant].get(index)
                 actual = [{"resource_code": recipe[0], "actual_quantity": recipe[1]}] if recipe else []
@@ -133,7 +144,7 @@ class Command(BaseCommand):
                 active.append((order.order_code, sequence, slot, checkpoint, status))
 
         for code, sequence, slot, started, status in active:
-            services.start_step(code, steps[sequence].station_codes[slot], OPERATORS[sequence - 1], at=started)
+            services.start_step(code, steps[sequence].station_codes[slot], users[OPERATORS[sequence - 1]], at=started)
             if status == Status.ON_HOLD:
-                services.hold_order(code, "CMM +0.04mm variance", "OP-QC-03", at=started + timedelta(hours=1))
+                services.hold_order(code, "CMM +0.04mm variance", users["OP-QC-03"], at=started + timedelta(hours=1))
         self.stdout.write(self.style.SUCCESS("Replayed twelve demo orders with reconciled physical stock."))

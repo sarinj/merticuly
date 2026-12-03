@@ -9,6 +9,7 @@ import { useReplenishResource } from '@/lib/hooks/use-mes-mutations';
 import { replenishResourceSchema } from '@/lib/schemas/mes-schemas';
 import { Overlay } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { SelectControl } from '@/components/ui/select';
 import { Field, FormError } from '@/components/ui/forms';
@@ -18,27 +19,33 @@ export function ReplenishResourceModal({pools, close}: {pools: Pool[]; close: ()
   const mutation = useReplenishResource();
   const {register, handleSubmit, control, formState: {errors}} = useForm<z.input<typeof replenishResourceSchema>, unknown, z.output<typeof replenishResourceSchema>>({
     resolver: zodResolver(replenishResourceSchema),
-    defaultValues: {resource_code: pools[0]?.code, lot_number: '', operator_id: ''},
+    defaultValues: {resource_code: pools[0]?.code, lot_number: '', quantity_added: '', receiving_note: ''},
   });
-  const code = useWatch({control, name: 'resource_code'});
+  const [code, quantity] = useWatch({control, name: ['resource_code', 'quantity_added']});
   const pool = pools.find(item => item.code === code);
 
-  return <Overlay title="Replenish Stock" description="Add capacity and record the active batch for a resource pool." close={close}>
+  return <Overlay title="Replenish Stock" description="Log an incoming lot in the Stock Movement Ledger." close={close}>
     <form className="dialog-body form-stack" onSubmit={handleSubmit(values => mutation.mutate(values, {onSuccess: close}))}>
-      <Field label="Resource" error={errors.resource_code?.message} hint={pool && `${amount(pool.unreserved_available, pool.unit)} currently unreserved`}>
+      <Field label="Material Pool *" error={errors.resource_code?.message}>
         <Controller control={control} name="resource_code" render={({field, fieldState}) =>
-          <SelectControl aria-label="Resource" aria-invalid={fieldState.invalid}
+          <SelectControl aria-label="Material Pool" aria-invalid={fieldState.invalid}
             options={pools.map(item => ({value: item.code, label: item.name}))}
             value={field.value ?? ''} onValueChange={field.onChange} onBlur={field.onBlur} ref={field.ref} />} />
       </Field>
+      {pool && <dl className="stock-balance form-grid">
+        <div><dt>Current Unreserved</dt><dd>{amount(pool.unreserved_available, pool.unit)}</dd></div>
+        <div><dt>New Unreserved After Receipt</dt><dd className="text-success">
+          {amount(Number(pool.unreserved_available) + Math.max(0, Number(quantity) || 0), pool.unit)}
+        </dd></div>
+      </dl>}
       <div className="form-grid">
-        <Field label={`Quantity Added${pool ? ` (${pool.unit})` : ''}`} error={errors.quantity_added?.message}><Input type="number" step="0.01" min="0.01" placeholder="500" {...register('quantity_added')} /></Field>
-        <Field label="Batch / Lot Number" error={errors.lot_number?.message}><Input placeholder="LOT-TI-26120B" {...register('lot_number')} /></Field>
+        <Field label={`Quantity to Add${pool ? ` (${pool.unit})` : ''}`} error={errors.quantity_added?.message}><Input type="number" step="0.01" min="0.01" placeholder="500" {...register('quantity_added')} /></Field>
+        <Field label="New Lot / Batch #" error={errors.lot_number?.message}><Input placeholder="LOT-TI-26120B" {...register('lot_number')} /></Field>
       </div>
-      <Field label="Operator ID *" error={errors.operator_id?.message}><Input placeholder="OP-INV-01" {...register('operator_id')} /></Field>
+      <Field label="Receiving Note" error={errors.receiving_note?.message}><Textarea rows={2} {...register('receiving_note')} /></Field>
       <FormError error={mutation.error} />
       <div className="modal-footer"><Button variant="outline" onClick={close}>Cancel</Button>
-        <Button type="submit" disabled={mutation.isPending}><PlusSquare size={17} />Replenish Stock</Button></div>
+        <Button type="submit" disabled={mutation.isPending}><PlusSquare size={17} />Add Stock</Button></div>
     </form>
   </Overlay>;
 }

@@ -1,5 +1,7 @@
 import os
 
+from corsheaders.defaults import default_headers
+
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "meticuly-local-development")
 DEBUG = os.getenv("DJANGO_DEBUG", "1") == "1"
 ALLOWED_HOSTS = os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,backend").split(",")
@@ -21,6 +23,8 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "config.errors.exception_handler",
 }
 CORS_ALLOWED_ORIGINS = os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
+CORS_ALLOW_HEADERS = (*default_headers, "x-operator-id")
+DEMO_OPERATOR_CODE = os.getenv("DEMO_OPERATOR_CODE", "OP-AM-12")
 TIME_ZONE = "Asia/Bangkok"
 USE_TZ = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
