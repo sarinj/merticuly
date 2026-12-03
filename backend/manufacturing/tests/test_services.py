@@ -72,10 +72,19 @@ def test_seed_reconciles_all_ledgers_and_is_idempotent():
         assert sum(lot.reserved_quantity for lot in resource.lots.all()) == resource.reserved_quantity
     assert StepMaterialRequirement.objects.count() == 12
     assert not StepMaterialRequirement.objects.filter(step__sequence_number__in=[1, 4]).exists()
+    receipt = ResourceReplenishmentLog.objects.get(resource__code=TI)
+    adjustment = StockAdjustment.objects.get(lot__resource__code=TI)
+    assert adjustment.new_unreserved - adjustment.previous_unreserved == Decimal("-2.5")
+    assert receipt.quantity_added + adjustment.new_unreserved - adjustment.previous_unreserved == 180
+    split = order(74).consumption_logs.filter(resource__code=TI)
+    assert dict(split.values_list("lot_number_snapshot", "quantity_consumed")) == {
+        "LOT-TI-26118C": 45, "LOT-TI-26119A": 3,
+    }
     before = MaterialConsumptionLog.objects.count()
     call_command("seed_demo_data", verbosity=0)
     assert ManufacturingOrder.objects.count() == 12
     assert MaterialConsumptionLog.objects.count() == before
+    assert ResourceReplenishmentLog.objects.count() == StockAdjustment.objects.count() == 1
 
 
 def test_create_enters_step_one_and_does_not_reserve():
@@ -103,7 +112,7 @@ def test_start_checks_capacity_then_stock_and_replenishment_unlocks():
     services.resolve_hold(order(82).order_code, "REWORK", actor("OP-QC-03"), 1, "Revise fixation geometry")
     services.replenish_stock(TI, Decimal("500"), "LOT-TI-26120B", actor("OP-INV-01"))
     assert client.post(url, payload, format="json").status_code == 200
-    assert ResourceReplenishmentLog.objects.get().quantity_added == 500
+    assert ResourceReplenishmentLog.objects.get(lot_number="LOT-TI-26120B").quantity_added == 500
     assert pool(TI).active_lot_number == "LOT-TI-26120B"
 
 
@@ -331,7 +340,7 @@ def test_every_physical_stock_pool_can_be_replenished(code):
     assert resource.total_stock == previous.total_stock + 5
     assert resource.unreserved_available == previous.unreserved_available + 5
     assert resource.active_lot_number == "LOT-REPL-01"
-    assert resource.replenishment_logs.get().quantity_added == 5
+    assert resource.replenishment_logs.get(lot_number="LOT-REPL-01").quantity_added == 5
 
 
 def test_breakdown_reports_materials_without_merging_titanium_and_peek():
@@ -441,11 +450,11 @@ def test_adjustment_receipt_and_deduction_share_a_paginated_ledger():
     anucha = actor("OP-AM-08")
     payload = {
         "resource_code": TI, "lot_number": "LOT-TI-26119A", "expected_unreserved": "45",
-        "new_unreserved": "42.5", "reason": "CYCLE_COUNT", "note": "Sieve residue loss",
+        "new_unreserved": "42.5", "reason": "CYCLE_COUNT", "note": "Inventory recount",
     }
     response = client.post("/api/v1/resources/adjust/", payload, format="json", HTTP_X_OPERATOR_ID=str(anucha.pk))
     assert response.status_code == 201, response.data
-    assert StockAdjustment.objects.get().operator == anucha
+    assert StockAdjustment.objects.get(note="Inventory recount").operator == anucha
     assert client.post("/api/v1/resources/adjust/", payload, format="json").status_code == 409
     titanium = pool(TI)
     assert (titanium.total_stock, titanium.unreserved_available, titanium.reserved_quantity, titanium.consumed_total) == (
@@ -459,14 +468,14 @@ def test_adjustment_receipt_and_deduction_share_a_paginated_ledger():
     }, format="json").status_code == 201
     assert pool(TI).unreserved_available == Decimal("542.5")
 
-    records = client.get("/api/v1/resources/movements/", {"resource": TI, "page_size": 3}).data
-    assert records["count"] > 3
-    assert [entry["kind"] for entry in records["results"]] == ["REPLENISHMENT", "ADJUSTMENT", "CONSUMPTION"]
-    received, adjustment, deduction = records["results"]
+    records = client.get("/api/v1/resources/movements/", {"resource": TI, "page_size": 4}).data
+    assert records["count"] > 4
+    assert [entry["kind"] for entry in records["results"]] == ["REPLENISHMENT", "ADJUSTMENT", "ADJUSTMENT", "CONSUMPTION"]
+    received, adjustment, _, deduction = records["results"]
     assert (received["change"], received["ledger_note"], received["operator_name"]) == (
         500, "Incoming EOS batch", "Somchai Charoen",
     )
     assert (adjustment["change"], adjustment["operator_name"]) == (Decimal("-2.5"), "Anucha Prasert")
     assert deduction["change"] < 0
-    filtered = client.get("/api/v1/resources/movements/", {"activity": "ADJUSTMENT", "search": "residue"}).data
+    filtered = client.get("/api/v1/resources/movements/", {"activity": "ADJUSTMENT", "search": "recount"}).data
     assert filtered["count"] == 1

@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from manufacturing import services
 from manufacturing.models import (
-    Implant, ManufacturingOrder, MaterialLot, Priority, Resource, User, ResourceCategory, ResourceCode,
+    AdjustmentReason, Implant, ManufacturingOrder, MaterialLot, Priority, Resource, User, ResourceCategory, ResourceCode,
     Station, Status, StepMaterialRequirement, WorkingStep,
 )
 
@@ -19,7 +19,7 @@ STEPS = [
     ("udi-packaging", "Labelling & UDI", "UDI", ["Pack Bay #01", "Pack Bay #02"]),
 ]
 POOLS = [
-    (ResourceCode.TI_POWDER, ResourceCategory.RAW_BIOMATERIAL, "g", 285, 50, "LOT-TI-26119A"),
+    (ResourceCode.TI_POWDER, ResourceCategory.RAW_BIOMATERIAL, "g", 105, 50, "LOT-TI-26118C"),
     (ResourceCode.PEEK_FILAMENT, ResourceCategory.RAW_BIOMATERIAL, "g", 500, 80, "LOT-PK-26044B"),
     (ResourceCode.STERILE_PACK, ResourceCategory.STERILE_CONSUMABLE, "units", 50, 10, "LOT-SP-2603"),
     (ResourceCode.UDI_KIT, ResourceCategory.PACKAGING_KIT, "units", 50, 10, "LOT-UDI-2609"),
@@ -45,6 +45,7 @@ ORDERS = [
     (72, Implant.MANDIBULAR_TI, 5, Status.DISPATCHED, 0, 60, -3),
 ]
 OPERATORS = ("OP-ENG-04", "OP-AM-12", "OP-ST-02", "OP-QC-03", "OP-PKG-02")
+TI_LOT = "LOT-TI-26119A"
 
 
 def recipes():
@@ -66,13 +67,17 @@ class Command(BaseCommand):
         profiles = {
             "OP-AM-12": ("Somchai Charoen", "Lead AM Engineer"),
             "OP-AM-08": ("Anucha Prasert", "AM Engineer"),
+            "OP-ENG-04": ("Narinrat Wong", "Design Engineer"),
+            "OP-AM-09": ("Thanawat Boon", "AM Engineer"),
+            "OP-ST-02": ("Supaporn Chai", "Sterilization Technician"),
+            "OP-PKG-02": ("Pimchanok Lee", "Packaging Technician"),
         }
         users = {}
         for code in dict.fromkeys((*OPERATORS, *profiles)):
             name, role = profiles.get(code, (code, ""))
             users[code], _ = User.objects.get_or_create(
                 operator_code=code,
-                defaults={"name": name, "role": role, "is_active": code in profiles},
+                defaults={"name": name, "role": role, "is_active": code in ("OP-AM-12", "OP-AM-08")},
             )
         steps = {}
         for index, (code, name, short, stations) in enumerate(STEPS, 1):
@@ -97,14 +102,15 @@ class Command(BaseCommand):
             )
             for code, category, unit, total, threshold, lot in POOLS
         }
-        received = timezone.now() - timedelta(days=7)
+        now = timezone.now()
+        received = now - timedelta(days=7)
         for pool in pools.values():
-            opening = 105 if pool.code == ResourceCode.TI_POWDER else 0
-            if opening:
-                MaterialLot.objects.create(resource=pool, lot_number="LOT-TI-26118C",
-                                           total_stock=opening, received_at=received - timedelta(days=1))
             MaterialLot.objects.create(resource=pool, lot_number=pool.active_lot_number,
-                                       total_stock=pool.total_stock - opening, received_at=received)
+                                       total_stock=pool.total_stock, received_at=received)
+        services.replenish_stock(
+            ResourceCode.TI_POWDER, Decimal("182.5"), TI_LOT, users["OP-AM-12"],
+            "Incoming EOS Ti-6Al-4V batch", at=received + timedelta(days=1),
+        )
         matrix = recipes()
         StepMaterialRequirement.objects.bulk_create([
             StepMaterialRequirement(implant_category=implant, step=steps[sequence], resource=pools[code],
@@ -112,7 +118,6 @@ class Command(BaseCommand):
             for implant, rows in matrix.items() for sequence, (code, quantity) in rows.items()
         ])
 
-        now = timezone.now()
         today = timezone.localdate(now)
         active = []
         # Replay finished work before occupying the stations in the resulting snapshot.
@@ -135,7 +140,10 @@ class Command(BaseCommand):
                     start = finish - timedelta(hours=2)
                 elif status == Status.QUEUED and index == last_completed:
                     finish = checkpoint
-                operator = users[OPERATORS[index - 1]]
+                operator_code = OPERATORS[index - 1]
+                if index == 2:
+                    operator_code = "OP-AM-08" if implant == Implant.CRANIAL_PEEK else "OP-AM-09"
+                operator = users[operator_code]
                 services.start_step(order.order_code, steps[index].station_codes[0], operator, at=start)
                 recipe = matrix[implant].get(index)
                 actual = [{"resource_code": recipe[0], "actual_quantity": recipe[1]}] if recipe else []
@@ -147,4 +155,8 @@ class Command(BaseCommand):
             services.start_step(code, steps[sequence].station_codes[slot], users[OPERATORS[sequence - 1]], at=started)
             if status == Status.ON_HOLD:
                 services.hold_order(code, "CMM +0.04mm variance", users["OP-QC-03"], at=started + timedelta(hours=1))
+        services.adjust_stock(
+            ResourceCode.TI_POWDER, TI_LOT, Decimal("47.5"), Decimal("45"), AdjustmentReason.CYCLE_COUNT,
+            users["OP-AM-12"], "Sieve residue loss after the cycle count",
+        )
         self.stdout.write(self.style.SUCCESS("Replayed twelve demo orders with reconciled physical stock."))

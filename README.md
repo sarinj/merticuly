@@ -10,13 +10,13 @@ Install Docker with Compose, then run this command from the project root.
 docker compose up --build
 ```
 
-Open [Meticuly MES](http://localhost:3000). The API is served at [localhost:8000/api/v1](http://localhost:8000/api/v1/dashboard/summary/). The backend applies migrations and installs the 12-order demo snapshot during startup. The PostgreSQL volume persists activity across restarts. Running the seed again preserves that activity. Upgrading an existing database preserves its physical balances and material ledger. A fresh database includes two titanium lots and one lot for each other material. The lot migration checks legacy receipt and deduction balances before carrying them forward. If a legacy lot cannot reconcile, the migration reports the affected material so its records can be reviewed.
+Open [Meticuly MES](http://localhost:3000). The API is served at [localhost:8000/api/v1](http://localhost:8000/api/v1/dashboard/summary/). The backend applies migrations and installs the 12-order demo snapshot during startup. The PostgreSQL volume persists activity across restarts. Running the seed again preserves that activity. A fresh database includes two titanium lots, a historical split deduction on `ORD-2026-074`, a titanium receipt, and a cycle-count adjustment. The resulting titanium pool has 45g unreserved.
 
-To preview the new seed alongside an existing Docker database, create a separate database once and point Compose at it.
+To start with a clean demo alongside an existing Docker database, create a separate database once and point Compose at it. Set `POSTGRES_DB` in the repository's local `.env` file to keep using that database on subsequent starts.
 
 ```sh
-docker compose exec -T db createdb -U meticuly meticuly_lots_demo
-POSTGRES_DB=meticuly_lots_demo docker compose up -d --build
+docker compose exec -T db createdb -U meticuly meticuly_clean_demo
+POSTGRES_DB=meticuly_clean_demo docker compose up -d --no-deps --build backend frontend
 ```
 
 ## Run services locally

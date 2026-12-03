@@ -280,12 +280,13 @@ def resolve_hold(order_code, action, operator, target_step_sequence=None, rework
 
 
 @transaction.atomic
-def replenish_stock(resource_code, quantity_added, lot_number, operator, receiving_note=""):
+def replenish_stock(resource_code, quantity_added, lot_number, operator, receiving_note="", *, at=None):
     pool = get_object_or_404(Resource.objects.select_for_update(), code=resource_code)
     if not 0 < quantity_added <= Decimal("99999999.99") - pool.total_stock:
         raise ValidationError({"quantity_added": "Quantity must be positive and fit within the pool's capacity limit."})
+    received = at or timezone.now()
     lot, created = MaterialLot.objects.select_for_update().get_or_create(
-        resource=pool, lot_number=lot_number, defaults={"total_stock": quantity_added},
+        resource=pool, lot_number=lot_number, defaults={"total_stock": quantity_added, "received_at": received},
     )
     if not created:
         lot.total_stock += quantity_added
@@ -296,6 +297,7 @@ def replenish_stock(resource_code, quantity_added, lot_number, operator, receivi
     ResourceReplenishmentLog.objects.create(
         resource=pool, quantity_added=quantity_added, lot_number=lot_number, operator=operator,
         operator_code_snapshot=operator.operator_code, receiving_note=receiving_note,
+        logged_at=received,
     )
     return pool
 
