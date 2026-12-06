@@ -21,7 +21,7 @@ from .records import get_row
 def order_queryset(history=False):
     executions = OrderStepExecution.objects.select_related("step", "held_by").order_by("step__sequence_number", "attempt_number")
     if not history:
-        executions = executions.exclude(status__in=[ExecutionStatus.COMPLETED, ExecutionStatus.REWORKED])
+        executions = executions.filter(status__in=[Status.QUEUED, *OCCUPIED])
     return ManufacturingOrder.objects.select_related("current_step").prefetch_related(
         Prefetch("step_executions", queryset=executions, to_attr="loaded_executions")
     )
@@ -87,7 +87,7 @@ def requirements(order, recipes, pools, execution):
 
 def execution_data(execution):
     return {
-        "attempt_number": execution.attempt_number, "status": execution.status, "station_code": execution.station_code,
+        "id": execution.pk, "attempt_number": execution.attempt_number, "status": execution.status, "station_code": execution.station_code,
         "queued_at": execution.queued_at, "started_at": execution.started_at, "completed_at": execution.completed_at,
         "hold_reason": execution.hold_reason, "held_by_operator": execution.held_by.name if execution.held_by else execution.held_by_operator,
         "qa_verified": execution.qa_verified, "reserved_snapshot": execution.reserved_snapshot,
@@ -195,6 +195,8 @@ def order_audit_data(order, pools):
             attempts[(Event.STEP_STARTED, execution.step_id, execution.started_at)] = execution
         if execution.status == ExecutionStatus.COMPLETED:
             attempts[(Event.STEP_COMPLETED, execution.step_id, execution.completed_at)] = execution
+        elif execution.status == ExecutionStatus.RETURNED:
+            attempts[(Event.RETURNED_TO_QUEUE, execution.step_id, execution.completed_at)] = execution
 
     deductions = defaultdict(list)
     for log in order.consumption_logs.select_related("resource").order_by("pk"):
@@ -207,7 +209,7 @@ def order_audit_data(order, pools):
     for event in order.audit_events.select_related("step", "operator"):
         execution = attempts.get((event.event_type, event.step_id, event.created_at))
         lots = []
-        if execution and event.event_type == Event.STEP_STARTED:
+        if execution and event.event_type in (Event.STEP_STARTED, Event.RETURNED_TO_QUEUE):
             lots = [
                 {"resource_code": code, "unit": pools[code].unit, "lot_number": number, "quantity": Decimal(amount)}
                 for code, allocation in execution.reserved_lots.items() for number, amount in allocation.items()

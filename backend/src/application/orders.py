@@ -2,18 +2,38 @@ from collections.abc import Iterable
 from datetime import datetime, tzinfo
 from decimal import Decimal
 
-from ..domain.errors import InvalidFields
+from ..domain.errors import Conflict, InvalidFields
 from ..domain.inventory import (
     ZERO, Consumption, Pool, Reservation, consume_pool, group_consumption, release_reservation, reserve_pool,
 )
 from ..domain.orders import (
     OrderStatus, completion_for, require_rework_target, require_station, require_status, require_verification,
 )
-from .ports import Actor, Clock, Intake, OrderRef, OrderTransaction
+from .ports import ActiveStep, Actor, Clock, Intake, OrderRef, OrderSession, OrderTransaction
 
 
 def material_summary(pools: Iterable[Pool], quantities: dict[str, Decimal]) -> str:
     return " · ".join(f"{quantities[pool.code]:g} {pool.unit} {pool.name}" for pool in pools)
+
+
+def lock_expected_step(session: OrderSession, execution_id: int | None) -> ActiveStep:
+    step = session.lock_active_step()
+    if execution_id is not None and step.execution_id != execution_id:
+        raise Conflict("This step attempt has changed. Review the current attempt and try again.", code="invalid_state")
+    return step
+
+
+def release_step_materials(session: OrderSession, reserved: Reservation) -> str | None:
+    material_lot = None
+    for pool, lots in session.lock_materials(reserved.quantities.keys()):
+        release_reservation(pool, lots, reserved)
+        for lot in lots:
+            if lot.lot_number in reserved.lots[pool.code]:
+                session.save_lot(pool, lot)
+        session.save_pool(pool)
+        if pool.is_raw_material:
+            material_lot = session.last_consumed_raw_lot()
+    return material_lot
 
 
 class OrderCommands:
@@ -33,11 +53,14 @@ class OrderCommands:
             session.audit("ORDER_CREATED", f"{intake.case_reference} queued for {step_name}.", operator, created_at)
             return order
 
-    def start_step(self, order_code: str, station_code: str, operator: Actor, *, at: datetime | None = None) -> OrderRef:
+    def start_step(
+        self, order_code: str, station_code: str, operator: Actor, *, execution_id: int | None = None,
+        at: datetime | None = None,
+    ) -> OrderRef:
         with self.transaction() as session:
             order = session.lock_order(order_code)
             require_status(order.status, OrderStatus.QUEUED)
-            session.lock_active_step()
+            lock_expected_step(session, execution_id)
             station = session.lock_station(station_code)
             require_station(code=station_code, is_down=station.is_down, occupied=station.occupied, capacity=station.capacity)
             baseline = session.recipe()
@@ -62,15 +85,37 @@ class OrderCommands:
                           material_summary((pool for pool, _ in materials), baseline))
             return result
 
+    def return_to_queue(
+        self, order_code: str, execution_id: int, reason: str, work_not_started: bool, operator: Actor,
+    ) -> OrderRef:
+        if type(execution_id) is not int or execution_id < 1:
+            raise InvalidFields({"execution_id": "Select the current step attempt."})
+        if work_not_started is not True:
+            raise InvalidFields({"work_not_started": "Confirm that work on this step has not begun."})
+        reason = reason.strip() if isinstance(reason, str) else ""
+        if not 1 <= len(reason) <= 240:
+            raise InvalidFields({"reason": "Enter a reason of up to 240 characters."})
+        with self.transaction() as session:
+            order = session.lock_order(order_code)
+            require_status(order.status, OrderStatus.IN_PROGRESS)
+            step = lock_expected_step(session, execution_id)
+            material_lot = release_step_materials(session, step.reservation)
+            now = self.clock()
+            session.return_execution(now)
+            session.queue_step(step.sequence_number, step.queued_at)
+            detail = f"Attempt #{step.attempt_number} on {step.station_code} ended before work began. {reason}"
+            session.audit("RETURNED_TO_QUEUE", detail, operator, now)
+            return session.save_order(OrderStatus.QUEUED, material_lot=material_lot)
+
     def complete_step(
         self, order_code: str, consumptions: Iterable[Consumption], operator: Actor, qa_verified: bool,
-        *, at: datetime | None = None,
+        *, execution_id: int | None = None, at: datetime | None = None,
     ) -> OrderRef:
         require_verification(qa_verified)
         with self.transaction() as session:
             order = session.lock_order(order_code)
             require_status(order.status, OrderStatus.IN_PROGRESS)
-            step = session.lock_active_step()
+            step = lock_expected_step(session, execution_id)
             reserved = step.reservation
             rows_by_code = group_consumption(consumptions, reserved.quantities)
             materials = session.lock_materials(reserved.quantities.keys())
@@ -106,11 +151,14 @@ class OrderCommands:
                 session.audit("ORDER_DISPATCHED", f"Dispatched with {outcome.udi_code}.", operator, now)
             return session.save_order(outcome.status, material_lot=material_lot, udi_code=outcome.udi_code, at=now)
 
-    def hold_order(self, order_code: str, hold_reason: str, operator: Actor, *, at: datetime | None = None) -> OrderRef:
+    def hold_order(
+        self, order_code: str, hold_reason: str, operator: Actor, *, execution_id: int | None = None,
+        at: datetime | None = None,
+    ) -> OrderRef:
         with self.transaction() as session:
             order = session.lock_order(order_code)
             require_status(order.status, OrderStatus.IN_PROGRESS)
-            session.lock_active_step()
+            lock_expected_step(session, execution_id)
             session.hold_execution(hold_reason, operator)
             result = session.save_order(OrderStatus.ON_HOLD)
             session.audit("ORDER_HELD", hold_reason, operator, at or self.clock())
@@ -119,11 +167,12 @@ class OrderCommands:
     def resolve_hold(
         self, order_code: str, action: str, operator: Actor,
         target_step_sequence: int | None = None, rework_note: str = "",
+        *, execution_id: int | None = None,
     ) -> OrderRef:
         with self.transaction() as session:
             order = session.lock_order(order_code)
             require_status(order.status, OrderStatus.ON_HOLD)
-            step = session.lock_active_step()
+            step = lock_expected_step(session, execution_id)
             if action == "RESUME":
                 session.resume_execution()
                 session.audit("HOLD_RESUMED", f"Resumed on {step.station_code}.", operator, self.clock())
@@ -132,14 +181,8 @@ class OrderCommands:
                 raise InvalidFields({"action": "Select RESUME or REWORK."})
 
             target = require_rework_target(step.sequence_number, target_step_sequence)
-            reserved = step.reservation
-            for pool, lots in session.lock_materials(reserved.quantities.keys()):
-                release_reservation(pool, lots, reserved)
-                for lot in lots:
-                    if lot.lot_number in reserved.lots[pool.code]:
-                        session.save_lot(pool, lot)
-                session.save_pool(pool)
+            material_lot = release_step_materials(session, step.reservation)
             session.rework_execution(rework_note, self.clock())
             step_name, attempt_number = session.queue_step(target, self.clock())
             session.audit("SENT_TO_REWORK", f"{step_name} · Attempt #{attempt_number} · {rework_note}", operator, self.clock())
-            return session.save_order(OrderStatus.QUEUED)
+            return session.save_order(OrderStatus.QUEUED, material_lot=material_lot)

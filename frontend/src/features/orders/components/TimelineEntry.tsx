@@ -92,6 +92,13 @@ export function TimelineEntry({ event, order }: TimelineEntryProps) {
     <>
       {event.detail}
       {actor && ` · ${actor}`}
+      {event.event_type === 'RETURNED_TO_QUEUE' && summary && (
+        <>
+          {' '}
+          · Released <span className="font-mono">{summary}</span>
+          {!split && ` from ${event.lots[0].lot_number}`}
+        </>
+      )}
     </>
   );
 

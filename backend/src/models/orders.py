@@ -30,6 +30,7 @@ class ExecutionStatus(models.TextChoices):
     ON_HOLD = Status.ON_HOLD.value, Status.ON_HOLD.label
     COMPLETED = "COMPLETED", "Completed"
     REWORKED = "REWORKED", "Reworked"
+    RETURNED = "RETURNED", "Returned to queue"
 
 
 class Priority(models.TextChoices):
@@ -40,6 +41,7 @@ class Priority(models.TextChoices):
 class Event(models.TextChoices):
     ORDER_CREATED = "ORDER_CREATED", "Order created"
     STEP_STARTED = "STEP_STARTED", "Step started"
+    RETURNED_TO_QUEUE = "RETURNED_TO_QUEUE", "Returned to queue"
     STEP_COMPLETED = "STEP_COMPLETED", "Step completed"
     ORDER_HELD = "ORDER_HELD", "Quality hold"
     HOLD_RESUMED = "HOLD_RESUMED", "Work resumed"

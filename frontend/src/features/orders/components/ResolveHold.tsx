@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CirclePause } from 'lucide-react';
-import type { OrderDetail } from '@/services/order/interface';
+import type { Execution, OrderDetail } from '@/services/order/interface';
 import type { Resolution } from '@/services/order/orderApi';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -8,11 +8,11 @@ import { HoldSignoffForm } from './HoldSignoffForm';
 
 interface ResolveHoldProps {
   order: OrderDetail;
+  execution: Execution;
 }
 
-export function ResolveHold({ order }: ResolveHoldProps) {
+export function ResolveHold({ order, execution }: ResolveHoldProps) {
   const [action, setAction] = useState<Resolution['action'] | null>(null);
-  const execution = order.current_execution;
   return (
     <section
       className={cn(
@@ -31,7 +31,7 @@ export function ResolveHold({ order }: ResolveHoldProps) {
         )}
       >
         <CirclePause size={17} />
-        {execution?.hold_reason} · Logged by {execution?.held_by_operator}
+        {execution.hold_reason} · Logged by {execution.held_by_operator}
       </div>
       <p className="text-muted">
         A QA reviewer must sign off to release the station and material hold or
@@ -41,6 +41,7 @@ export function ResolveHold({ order }: ResolveHoldProps) {
         <HoldSignoffForm
           action={action}
           order={order}
+          executionId={execution.id}
           cancel={() => setAction(null)}
         />
       ) : (

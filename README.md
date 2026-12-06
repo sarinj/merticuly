@@ -49,12 +49,14 @@ Django reads `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST
 
 Use [Swagger UI](http://localhost:8000/api/docs/) to inspect requests and responses or try endpoints against the running API. Download the [OpenAPI schema](http://localhost:8000/api/schema/) for use in other tools.
 
+Order details include `current_execution.id`. Send it as `execution_id` with a step action so a stale form cannot change a restarted attempt. The return-to-queue endpoint requires this ID, a reason, and an explicit `work_not_started: true` confirmation. If another terminal has changed the attempt, the API returns HTTP 409.
+
 The dashboard’s `udi_generated_count` counts dispatched orders with a generated identifier. Existing v1 clients can read the same count through the deprecated `udi_verified_count` alias.
 
 ## Use the demo
 
 1. Open **New Manufacturing Order** and enter a synthetic case reference, hospital code, implant category, due date, and priority. Review the estimate and submit. The drawer opens with the new order ID and its first step.
-2. Choose your operator in the sidebar. In a queued order, select an available station and start work.
+2. Choose your operator in the sidebar. In a queued order, select an available station and start work. If you started the wrong order, choose **Return to queue**, enter a reason, and confirm that work on this step has not begun. The order keeps its place in the same step’s queue. The station and reserved lots become available again, and the timeline records both the start and the return.
 3. Enter the actual quantity from each lot used. Choose **Add Lot** to split consumption. Steps 1–4 queue the next step. At step 5, confirming consumption of at least one whole UDI kit generates the identifier and dispatches the order.
 4. Open `ORD-2026-081` and choose **Resume Current Step** or **Send Back to Rework**. Sign with the local demo QA username `OP-QA-01` and password `demo-qa-release`. The timeline records the reviewer who authorized the decision.
 5. To see a split deduction, receive 3 g of titanium into a new lot, complete printing on `ORD-2026-084` using its reserved amount, then start and complete printing on `ORD-2026-083`. Search the **Stock Movement Ledger** for that order. Its two printing entries account for 45 g and 3 g.

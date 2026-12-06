@@ -37,6 +37,7 @@ export interface Requirement {
 }
 
 export interface Execution {
+  id: number;
   attempt_number: number;
   station_code: string;
   queued_at: string;
@@ -66,7 +67,9 @@ export interface Order {
 
 export interface OrderDetail extends Order {
   stations: { code: string; occupied: boolean; is_down: boolean }[];
-  progress: (Step & { status: Status | 'COMPLETED' | 'REWORKED' | null })[];
+  progress: (Step & {
+    status: Status | 'COMPLETED' | 'REWORKED' | 'RETURNED' | null;
+  })[];
   audit_events: OrderAuditEvent[];
 }
 

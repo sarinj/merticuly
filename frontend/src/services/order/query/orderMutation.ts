@@ -6,6 +6,7 @@ import {
   startStep,
   completeStep,
   holdOrder,
+  returnToQueue,
   resolveHold,
   type Resolution,
 } from '../orderApi';
@@ -40,6 +41,14 @@ export function useHoldOrderMutation(code: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: holdOrder.bind(null, code),
+    ...mutationRefreshCallbacks(queryClient),
+  });
+}
+
+export function useReturnToQueueMutation(code: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: returnToQueue.bind(null, code),
     ...mutationRefreshCallbacks(queryClient),
   });
 }

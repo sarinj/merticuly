@@ -13,8 +13,29 @@ class CreateOrderSerializer(serializers.Serializer):
     priority = serializers.ChoiceField(choices=Priority)
 
 
-class StartStepSerializer(serializers.Serializer):
+class StepActionSerializer(serializers.Serializer):
+    execution_id = serializers.IntegerField(min_value=1, required=False,
+                                           help_text="Current step attempt ID. A changed attempt returns 409.")
+
+
+class StartStepSerializer(StepActionSerializer):
     station_code = serializers.CharField(max_length=40)
+
+
+class ReturnToQueueSerializer(StepActionSerializer):
+    execution_id = serializers.IntegerField(min_value=1)
+    reason = serializers.CharField(max_length=240)
+    work_not_started = serializers.BooleanField(help_text="Confirm that work on this step has not begun.")
+
+    def validate_reason(self, value):
+        if not isinstance(self.initial_data.get("reason"), str):
+            raise serializers.ValidationError("Enter a reason as text.")
+        return value
+
+    def validate_work_not_started(self, value):
+        if self.initial_data.get("work_not_started") is not True:
+            raise serializers.ValidationError("Confirm that work on this step has not begun.")
+        return value
 
 
 class ConsumptionSerializer(serializers.Serializer):
@@ -26,7 +47,7 @@ class ConsumptionSerializer(serializers.Serializer):
     )
 
 
-class CompleteStepSerializer(serializers.Serializer):
+class CompleteStepSerializer(StepActionSerializer):
     consumptions = ConsumptionSerializer(many=True, allow_empty=True)
     qa_verified = serializers.BooleanField()
 
@@ -36,11 +57,11 @@ class CompleteStepSerializer(serializers.Serializer):
         return value
 
 
-class HoldSerializer(serializers.Serializer):
+class HoldSerializer(StepActionSerializer):
     hold_reason = serializers.CharField(min_length=5, max_length=240)
 
 
-class ResolveHoldSerializer(serializers.Serializer):
+class ResolveHoldSerializer(StepActionSerializer):
     action = serializers.ChoiceField(choices=["RESUME", "REWORK"])
     target_step_sequence = serializers.IntegerField(min_value=1, max_value=4, required=False)
     rework_note = serializers.CharField(min_length=5, max_length=500, required=False)

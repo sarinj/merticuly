@@ -15,12 +15,14 @@ import { reworkOrderSchema } from './stepActionSchemas';
 interface HoldSignoffFormProps {
   action: Resolution['action'];
   order: OrderDetail;
+  executionId: number;
   cancel: () => void;
 }
 
 export function HoldSignoffForm({
   action,
   order,
+  executionId,
   cancel,
 }: HoldSignoffFormProps) {
   const rework = action === 'REWORK';
@@ -46,7 +48,9 @@ export function HoldSignoffForm({
       className="grid gap-3.5 p-3 rounded-md border border-[#fcd34d] bg-[#fffbeb]"
       onSubmit={handleSubmit((values) =>
         mutation.mutate(
-          rework ? { ...values, action: 'REWORK' } : { action: 'RESUME' }
+          rework
+            ? { ...values, action: 'REWORK', execution_id: executionId }
+            : { action: 'RESUME', execution_id: executionId }
         )
       )}
     >

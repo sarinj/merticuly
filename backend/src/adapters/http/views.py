@@ -89,6 +89,15 @@ class StartStepView(OrderActionView):
     service = staticmethod(orders.start_step)
 
 
+@extend_schema(summary="Return an accidentally started order to the same queue",
+               description="Confirm that work has not begun. Releases this attempt's station and reserved lots.",
+               request={"application/json": serializers.ReturnToQueueSerializer})
+class ReturnToQueueView(OrderActionView):
+    parser_classes = [JSONParser]
+    serializer_class = serializers.ReturnToQueueSerializer
+    service = staticmethod(orders.return_to_queue)
+
+
 @extend_schema(summary="Record material use and advance the order",
                description="Set qa_verified to true. Submit an empty consumptions array for digital or inspection stages.",
                request={"application/json": serializers.CompleteStepSerializer},

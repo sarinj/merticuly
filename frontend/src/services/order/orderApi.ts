@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import type {
   completeStepSchema,
   holdOrderSchema,
+  returnToQueueSchema,
   reworkOrderSchema,
   startStepSchema,
 } from '@/features/orders/components/stepActionSchemas';
@@ -23,9 +24,10 @@ export const getOrderDetail = (
   signal: AbortSignal
 ) => get<OrderDetail>(`orders/${code}/`, { signal });
 
-export type Resolution =
+export type Resolution = (
   | { action: 'RESUME' }
-  | (z.output<ReturnType<typeof reworkOrderSchema>> & { action: 'REWORK' });
+  | (z.output<ReturnType<typeof reworkOrderSchema>> & { action: 'REWORK' })
+) & { execution_id: number };
 
 export async function createOrder(input: z.output<typeof createOrderSchema>) {
   const { data } = await postAsOperator<OrderDetail>('orders/', input);
@@ -34,18 +36,26 @@ export async function createOrder(input: z.output<typeof createOrderSchema>) {
 
 export const startStep = (
   code: string,
-  input: z.output<typeof startStepSchema>
+  input: z.output<typeof startStepSchema> & { execution_id: number }
 ) => postAsOperator(`orders/${code}/start-step/`, input);
 
 export const completeStep = (
   code: string,
-  input: z.output<typeof completeStepSchema> & { qa_verified: true }
+  input: z.output<typeof completeStepSchema> & {
+    qa_verified: true;
+    execution_id: number;
+  }
 ) => postAsOperator(`orders/${code}/complete-step/`, input);
 
 export const holdOrder = (
   code: string,
-  input: z.output<typeof holdOrderSchema>
+  input: z.output<typeof holdOrderSchema> & { execution_id: number }
 ) => postAsOperator(`orders/${code}/hold/`, input);
+
+export const returnToQueue = (
+  code: string,
+  input: z.output<typeof returnToQueueSchema> & { execution_id: number }
+) => postAsOperator<OrderDetail>(`orders/${code}/return-to-queue/`, input);
 
 export const resolveHold = (
   code: string,

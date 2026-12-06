@@ -14,7 +14,7 @@ from ...domain.inventory import Lot, Pool, Reservation
 from ...domain.orders import OrderStatus
 from ...models import (
     Event, ExecutionStatus, ManufacturingOrder, MaterialConsumptionLog, MaterialLot, OCCUPIED,
-    OrderAuditEvent, OrderStepExecution, Resource, Station, StepMaterialRequirement, WorkingStep,
+    OrderAuditEvent, OrderStepExecution, Resource, ResourceCategory, Station, StepMaterialRequirement, WorkingStep,
 )
 from .inventory import LockedBalances
 from .records import get_row
@@ -45,11 +45,16 @@ class DjangoOrderSession(LockedBalances):
         # The step lock protects capacity across different stations and permits foreign key inserts.
         self.step = WorkingStep.objects.select_for_update(no_key=True).get(pk=self.order.current_step_id)
         self.execution = self.order.step_executions.select_for_update().get(step=self.step, status=self.order.status)
-        return ActiveStep(self.step.sequence_number, self.step.name, self.execution.station_code, Reservation(
+        reservation = Reservation(
             {code: Decimal(quantity) for code, quantity in self.execution.reserved_snapshot.items()},
             {code: {number: Decimal(quantity) for number, quantity in lots.items()}
              for code, lots in self.execution.reserved_lots.items()},
-        ))
+        )
+        return ActiveStep(
+            execution_id=self.execution.pk, attempt_number=self.execution.attempt_number, queued_at=self.execution.queued_at,
+            sequence_number=self.step.sequence_number, name=self.step.name, station_code=self.execution.station_code,
+            reservation=reservation,
+        )
 
     def lock_station(self, station_code: str) -> StationCapacity:
         station = Station.objects.select_for_update().filter(step=self.step, code=station_code).first()
@@ -92,6 +97,16 @@ class DjangoOrderSession(LockedBalances):
         execution.completed_by_operator = actor.code
         execution.qa_verified = True
         execution.save()
+
+    def return_execution(self, at: datetime) -> None:
+        self.execution.status = ExecutionStatus.RETURNED
+        self.execution.completed_at = at
+        self.execution.save(update_fields=["status", "completed_at"])
+
+    def last_consumed_raw_lot(self) -> str:
+        return (self.order.consumption_logs.filter(
+            resource__category=ResourceCategory.RAW_BIOMATERIAL, quantity_consumed__gt=0,
+        ).order_by("-logged_at", "-step_execution_id", "pk").values_list("lot_number_snapshot", flat=True).first() or "")
 
     def hold_execution(self, reason: str, actor: Actor) -> None:
         execution = self.execution

@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowRight, CirclePause, Plus, X } from 'lucide-react';
+import { ArrowRight, CirclePause, Plus, Undo2, X } from 'lucide-react';
 import type { z } from 'zod';
 import { materialShortNames } from '@/services/resource/interface';
-import type { OrderDetail, Requirement } from '@/services/order/interface';
+import type { Execution, OrderDetail } from '@/services/order/interface';
 import {
   useCompleteStepMutation,
   useHoldOrderMutation,
@@ -21,13 +21,15 @@ import { Textarea } from '@/components/ui/textarea';
 import { Field, FormError } from '@/components/ui/forms';
 import { amount } from '@/components/ui/mes';
 import { cn } from '@/lib/utils';
+import { ReturnToQueueForm } from './ReturnToQueueForm';
 
 interface HoldFormProps {
   code: string;
+  executionId: number;
   cancel: () => void;
 }
 
-function HoldForm({ code, cancel }: HoldFormProps) {
+function HoldForm({ code, executionId, cancel }: HoldFormProps) {
   const mutation = useHoldOrderMutation(code);
   const {
     register,
@@ -39,7 +41,9 @@ function HoldForm({ code, cancel }: HoldFormProps) {
   return (
     <form
       className="grid gap-3.5 p-3 rounded-md border border-[#fcd34d] bg-[#fffbeb]"
-      onSubmit={handleSubmit((values) => mutation.mutate(values))}
+      onSubmit={handleSubmit((values) =>
+        mutation.mutate({ ...values, execution_id: executionId })
+      )}
     >
       <Field label="Hold Reason" error={errors.hold_reason?.message}>
         <Textarea
@@ -50,7 +54,11 @@ function HoldForm({ code, cancel }: HoldFormProps) {
       </Field>
       <FormError error={mutation.error} />
       <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" onClick={cancel}>
+        <Button
+          variant="outline"
+          onClick={cancel}
+          disabled={mutation.isPending}
+        >
           Cancel
         </Button>
         <Button variant="warning" type="submit" disabled={mutation.isPending}>
@@ -63,11 +71,13 @@ function HoldForm({ code, cancel }: HoldFormProps) {
 
 interface CompleteStepProps {
   order: OrderDetail;
-  requirements: Requirement[];
+  execution: Execution;
 }
 
-export function CompleteStep({ order, requirements }: CompleteStepProps) {
-  const [hold, setHold] = useState(false);
+export function CompleteStep({ order, execution }: CompleteStepProps) {
+  const [action, setAction] = useState<'hold' | 'return' | null>(null);
+  const returnButton = useRef<HTMLButtonElement>(null);
+  const requirements = execution.requirements ?? [];
   const sequence = order.current_step.sequence_number;
   const final = sequence === 5;
   const schema = final ? dispatchSchema : completeStepSchema;
@@ -95,6 +105,18 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
   });
   const consumptions = useWatch({ control, name: 'consumptions' });
   const materialStep = requirements.length > 0;
+  if (action === 'return') {
+    return (
+      <ReturnToQueueForm
+        code={order.order_code}
+        execution={execution}
+        cancel={() => {
+          setAction(null);
+          requestAnimationFrame(() => returnButton.current?.focus());
+        }}
+      />
+    );
+  }
   return (
     <section
       className={cn(
@@ -117,7 +139,11 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
       <form
         className="grid gap-3.5"
         onSubmit={handleSubmit((values) =>
-          mutation.mutate({ ...values, qa_verified: true })
+          mutation.mutate({
+            ...values,
+            qa_verified: true,
+            execution_id: execution.id,
+          })
         )}
       >
         {!materialStep && (
@@ -305,7 +331,7 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
         <FormError error={mutation.error} />
         <Button
           type="submit"
-          disabled={mutation.isPending || hold}
+          disabled={mutation.isPending || action === 'hold'}
           aria-description="Records operator verification"
         >
           {final
@@ -316,18 +342,33 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
           <ArrowRight size={16} />
         </Button>
       </form>
-      <div className="[border-top:1px_solid_var(--line)] pt-2 [&>.button]:w-full">
-        {hold ? (
-          <HoldForm code={order.order_code} cancel={() => setHold(false)} />
+      <div className="grid gap-2 border-t border-line pt-2">
+        {action === 'hold' ? (
+          <HoldForm
+            code={order.order_code}
+            executionId={execution.id}
+            cancel={() => setAction(null)}
+          />
         ) : (
-          <Button
-            variant="warning"
-            onClick={() => setHold(true)}
-            disabled={mutation.isPending}
-          >
-            <CirclePause size={15} />
-            Place on Quality Hold
-          </Button>
+          <>
+            <Button
+              variant="warning"
+              onClick={() => setAction('hold')}
+              disabled={mutation.isPending}
+            >
+              <CirclePause size={15} aria-hidden="true" />
+              Place on Quality Hold
+            </Button>
+            <Button
+              ref={returnButton}
+              variant="outline"
+              onClick={() => setAction('return')}
+              disabled={mutation.isPending}
+            >
+              <Undo2 size={15} aria-hidden="true" />
+              Return to queue
+            </Button>
+          </>
         )}
       </div>
     </section>

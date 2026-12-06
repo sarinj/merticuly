@@ -41,6 +41,19 @@ export const holdOrderSchema = z.object({
     .min(5, 'Specify dimensional or QA hold reason')
     .max(240),
 });
+export const returnToQueueSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(1, 'Enter a reason for returning this step.')
+    .max(240),
+  work_not_started: z.boolean().pipe(
+    z.literal(true, {
+      error: 'Confirm that work on this step has not begun.',
+    })
+  ),
+});
+
 export const reworkOrderSchema = (currentStep: number) =>
   z.object({
     target_step_sequence: z.coerce

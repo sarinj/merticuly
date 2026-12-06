@@ -2,7 +2,7 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowRight, LockKeyhole } from 'lucide-react';
 import type { z } from 'zod';
-import type { OrderDetail } from '@/services/order/interface';
+import type { Execution, OrderDetail } from '@/services/order/interface';
 import { useStartStepMutation } from '@/services/order/query/orderMutation';
 import { startStepSchema } from './stepActionSchemas';
 import { Button } from '@/components/ui/button';
@@ -13,9 +13,10 @@ import { cn } from '@/lib/utils';
 
 interface StartStepProps {
   order: OrderDetail;
+  execution: Execution;
 }
 
-export function StartStep({ order }: StartStepProps) {
+export function StartStep({ order, execution }: StartStepProps) {
   const mutation = useStartStepMutation(order.order_code);
   const available = order.stations.filter(
     (station) => !station.occupied && !station.is_down
@@ -39,9 +40,7 @@ export function StartStep({ order }: StartStepProps) {
     !available.length ||
     occupiedCount >= order.current_step.max_concurrent_capacity;
   const deficits =
-    order.current_execution?.requirements?.filter(
-      (row) => Number(row.deficit) > 0
-    ) ?? [];
+    execution.requirements?.filter((row) => Number(row.deficit) > 0) ?? [];
   const blocked = full || deficits.length > 0;
   return (
     <section
@@ -80,7 +79,9 @@ export function StartStep({ order }: StartStepProps) {
       )}
       <form
         className="grid gap-3.5"
-        onSubmit={handleSubmit((values) => mutation.mutate(values))}
+        onSubmit={handleSubmit((values) =>
+          mutation.mutate({ ...values, execution_id: execution.id })
+        )}
       >
         <div className="form-grid grid gap-[12px_16px] grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)]">
           <Field label="Available Station" error={errors.station_code?.message}>
@@ -106,7 +107,7 @@ export function StartStep({ order }: StartStepProps) {
             />
           </Field>
         </div>
-        {order.current_execution?.requirements?.length ? (
+        {execution.requirements?.length ? (
           <div
             className={cn(
               'resource-pills flex flex-wrap gap-1 items-center',
@@ -116,7 +117,7 @@ export function StartStep({ order }: StartStepProps) {
               '[&>span.deficit:not(.badge)]:bg-red-soft [&>span.deficit:not(.badge)]:text-danger'
             )}
           >
-            {order.current_execution.requirements.map((row) => (
+            {execution.requirements.map((row) => (
               <span key={row.resource_code}>
                 {amount(row.baseline_quantity, row.unit)} {row.name}
               </span>

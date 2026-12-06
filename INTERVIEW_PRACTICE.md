@@ -21,6 +21,7 @@ Open **Production Pipeline** and select `ORD-2026-083`. It needs 48 g of titaniu
 | Open the blocked order in one browser. In a second browser, receive exactly 3 g of titanium into a new lot named `LOT-PRACTICE-03`. | The original drawer drops the stock warning on its next visible refresh. Capacity still blocks the start. |
 | Complete the printing step on `ORD-2026-084` using its reserved 48 g. | One printer becomes available. Completing that order consumes material previously reserved for it. |
 | In the original drawer choose the free printer and start `083`. | Two lots reserve a total of 48 g. Starting the job has yet to post a consumption entry for this printing attempt. |
+| Before printing, choose **Return to queue**, give the reason “Selected the wrong order,” and confirm. Check the timeline and stock, then restart `083` on the same printer. | The timeline shows who returned the order and why. The printer and all 48 g become available on return. Restarting reserves the lots again. |
 | Complete `083` with its suggested quantities. In **Resource & Inventory**, search the ledger for the order. | The two printing deductions are 45 g from `LOT-TI-26119A` and 3 g from `LOT-PRACTICE-03`. The order moves to the sterilization queue. |
 
 **Explain aloud.** Why would reserving titanium at intake delay other work? If the operator uses less than the estimate, where should the difference appear?

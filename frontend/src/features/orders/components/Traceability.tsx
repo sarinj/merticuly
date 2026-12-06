@@ -16,18 +16,19 @@ export function Traceability({ order }: TraceabilityProps) {
   const completed = order.completed_at
     ? ictTimestamp(order.completed_at)
     : null;
-  const lots = execution?.requirements?.flatMap((row) =>
-    Object.keys(row.reserved_lots)
-  );
+  const lots =
+    execution?.requirements?.flatMap((row) => Object.keys(row.reserved_lots)) ??
+    [];
   const forms = {
-    [Status.QUEUED]: <StartStep order={order} />,
-    [Status.IN_PROGRESS]: (
-      <CompleteStep
-        order={order}
-        requirements={execution?.requirements ?? []}
-      />
+    [Status.QUEUED]: execution && (
+      <StartStep order={order} execution={execution} />
     ),
-    [Status.ON_HOLD]: <ResolveHold order={order} />,
+    [Status.IN_PROGRESS]: execution && (
+      <CompleteStep order={order} execution={execution} />
+    ),
+    [Status.ON_HOLD]: execution && (
+      <ResolveHold order={order} execution={execution} />
+    ),
     [Status.DISPATCHED]: (
       <section
         className={cn(
@@ -106,8 +107,12 @@ export function Traceability({ order }: TraceabilityProps) {
           )}
         >
           <div>
-            <dt>Reserved Lot / Batch</dt>
-            <dd>{lots?.join(', ') || order.active_material_lot || '—'}</dd>
+            <dt>
+              {!lots.length && order.active_material_lot
+                ? 'Material Lot / Batch'
+                : 'Reserved Lot / Batch'}
+            </dt>
+            <dd>{lots.join(', ') || order.active_material_lot || '—'}</dd>
           </div>
           <div>
             <dt>Station</dt>
@@ -122,9 +127,7 @@ export function Traceability({ order }: TraceabilityProps) {
             </dd>
           </div>
         </dl>
-        <div
-          key={`${order.current_step.code}-${order.status}-${execution?.attempt_number}`}
-        >
+        <div key={`${execution?.id}-${order.status}`}>
           {forms[order.status]}
         </div>
         <section>

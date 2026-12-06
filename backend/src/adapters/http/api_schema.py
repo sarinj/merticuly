@@ -78,6 +78,7 @@ class Requirement(fields.Serializer):
 
 
 class StepExecution(fields.Serializer):
+    id = fields.IntegerField()
     attempt_number = fields.IntegerField()
     status = fields.ChoiceField(choices=ExecutionStatus)
     station_code = fields.CharField()
