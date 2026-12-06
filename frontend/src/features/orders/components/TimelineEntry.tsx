@@ -1,9 +1,14 @@
 import {
+  materialShortNames,
+  type ResourceCode,
+} from '@/services/resource/interface';
+import {
   type OrderAuditEvent,
   type OrderDetail,
 } from '@/services/order/interface';
+import type { Unit } from '@/services/shared/interface';
 import { ictTimestamp } from '@/lib/ict';
-import { TimelineMaterials } from './TimelineMaterials';
+import { amount } from '@/components/ui/mes';
 import { cn } from '@/lib/utils';
 
 interface TimelineEntryProps {
@@ -31,6 +36,20 @@ export function TimelineEntry({ event, order }: TimelineEntryProps) {
         ? 'Manufacturing Order Created'
         : event.title;
   const timestamp = ictTimestamp(event.created_at);
+  const totals = new Map<ResourceCode, { quantity: number; unit: Unit }>();
+  for (const lot of event.lots) {
+    totals.set(lot.resource_code, {
+      quantity:
+        (totals.get(lot.resource_code)?.quantity ?? 0) + Number(lot.quantity),
+      unit: lot.unit,
+    });
+  }
+  const summary = Array.from(
+    totals,
+    ([code, { quantity, unit }]) =>
+      `${amount(quantity, unit)} ${materialShortNames[code]}`
+  ).join(' · ');
+  const split = event.lots.length > 1;
   const actor = event.operator_name;
   const detail = created ? (
     <>
@@ -42,16 +61,44 @@ export function TimelineEntry({ event, order }: TimelineEntryProps) {
     <>
       {actor ? `Assigned to ${actor} on ` : 'Started on '}
       <span className="font-mono">{event.station_code}</span>
+      {summary && (
+        <>
+          {' '}
+          · Reserved{' '}
+          <span
+            className="font-mono"
+            title={split ? undefined : event.lots[0]?.lot_number}
+          >
+            {summary}
+          </span>
+          {split && ` (${event.lots.length} lots)`}
+        </>
+      )}
     </>
   ) : finished && event.station_code ? (
     <>
-      {actor ? `Signed off by ${actor} on ` : 'Completed on '}
-      <span className="font-mono">{event.station_code}</span>
+      {actor ? `Signed off by ${actor}` : event.detail}
+      {actor && summary && (
+        <>
+          {' '}
+          · Deducted <span className="font-mono">{summary}</span>
+          {split
+            ? ` (${event.lots.length} lots)`
+            : ` from ${event.lots[0]?.lot_number}`}
+        </>
+      )}
     </>
   ) : (
     <>
       {event.detail}
       {actor && ` · ${actor}`}
+      {event.event_type === 'RETURNED_TO_QUEUE' && summary && (
+        <>
+          {' '}
+          · Released <span className="font-mono">{summary}</span>
+          {!split && ` from ${event.lots[0].lot_number}`}
+        </>
+      )}
     </>
   );
 
@@ -76,19 +123,31 @@ export function TimelineEntry({ event, order }: TimelineEntryProps) {
         </time>
       </div>
       <p>{detail}</p>
-      <TimelineMaterials eventType={event.event_type} lots={event.lots} />
-      {!event.lots.length &&
-        !event.station_code &&
-        event.resource_summary_badge && (
-          <span
-            className={cn(
-              'inline-block text-ink text-[11px] leading-4 font-medium bg-canvas border border-line py-0.5 px-2',
-              'rounded [overflow-wrap:anywhere] font-mono'
-            )}
-          >
-            {event.resource_summary_badge}
-          </span>
-        )}
+      {split && (
+        <div className="flex flex-wrap gap-1.5 mt-2">
+          {event.lots.map((lot) => (
+            <span
+              className={cn(
+                'inline-block text-ink text-[11px] leading-4 font-medium bg-canvas border border-line py-0.5 px-2',
+                'rounded [overflow-wrap:anywhere] font-mono'
+              )}
+              key={`${lot.resource_code}:${lot.lot_number}`}
+            >
+              {lot.lot_number} · {amount(lot.quantity, lot.unit)}
+            </span>
+          ))}
+        </div>
+      )}
+      {!event.station_code && event.resource_summary_badge && (
+        <span
+          className={cn(
+            'inline-block text-ink text-[11px] leading-4 font-medium bg-canvas border border-line py-0.5 px-2',
+            'rounded [overflow-wrap:anywhere] font-mono'
+          )}
+        >
+          {event.resource_summary_badge}
+        </span>
+      )}
     </li>
   );
 }

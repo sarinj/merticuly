@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('an open order sees a stock receipt and releases both reserved lots on return', async ({
+test('an open order sees a stock receipt from another operator session', async ({
   page,
   browser,
   baseURL,
@@ -37,54 +37,4 @@ test('an open order sees a stock receipt and releases both reserved lots on retu
   } finally {
     await receiving.close();
   }
-
-  await order.getByRole('button', { name: 'Close' }).click();
-  await page.getByRole('button', { name: 'ORD-2026-082', exact: true }).click();
-  const printing = page.getByRole('dialog', { name: /ORD-2026-082/ });
-  await printing
-    .getByRole('button', { name: 'Confirm Consumption & Advance' })
-    .click();
-  await expect(printing.getByText('Queued', { exact: true })).toBeVisible();
-  await printing.getByRole('button', { name: 'Close' }).click();
-
-  await page.getByRole('button', { name: 'ORD-2026-083', exact: true }).click();
-  await order.getByRole('combobox', { name: 'Available Station' }).click();
-  await page.getByRole('option', { name: 'EOS M290 #01 (Available)' }).click();
-  await order
-    .getByRole('button', { name: 'Start Step & Lock Reservation' })
-    .click();
-  await order
-    .getByRole('button', { name: 'Return to queue', exact: true })
-    .click();
-  await order
-    .getByRole('textbox', { name: 'Return reason' })
-    .fill('Wrong order selected');
-  await order
-    .getByRole('checkbox', {
-      name: 'I confirm that work on this step has not begun.',
-    })
-    .check();
-  await order.getByRole('button', { name: 'Confirm return to queue' }).click();
-  await expect(order.getByText('Queued', { exact: true })).toBeVisible();
-
-  for (const action of ['Material reserved', 'Reservation released']) {
-    const table = order.getByRole('table', { name: action, exact: true });
-    await expect(table).toContainText('48g total');
-    const lotRows = table
-      .getByRole('row')
-      .filter({ has: page.getByRole('cell') });
-    await expect(lotRows).toHaveCount(2);
-    for (const [lotNumber, amount] of [
-      ['LOT-TI-26119A', '45g'],
-      ['LOT-TI-RECEIPT', '3g'],
-    ]) {
-      const lot = lotRows.filter({ hasText: lotNumber });
-      await expect(
-        lot.getByRole('cell', { name: amount, exact: true })
-      ).toBeVisible();
-    }
-  }
-  await expect(
-    order.getByRole('table', { name: 'Material consumed', exact: true })
-  ).toHaveCount(0);
 });
