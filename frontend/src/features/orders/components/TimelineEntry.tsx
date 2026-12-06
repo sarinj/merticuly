@@ -1,5 +1,5 @@
 import {
-  materialShortNames,
+  materialShortName,
   type ResourceCode,
 } from '@/services/resource/interface';
 import {
@@ -36,18 +36,22 @@ export function TimelineEntry({ event, order }: TimelineEntryProps) {
         ? 'Manufacturing Order Created'
         : event.title;
   const timestamp = ictTimestamp(event.created_at);
-  const totals = new Map<ResourceCode, { quantity: number; unit: Unit }>();
+  const totals = new Map<
+    ResourceCode,
+    { quantity: number; unit: Unit; name: string }
+  >();
   for (const lot of event.lots) {
     totals.set(lot.resource_code, {
       quantity:
         (totals.get(lot.resource_code)?.quantity ?? 0) + Number(lot.quantity),
       unit: lot.unit,
+      name: lot.name,
     });
   }
   const summary = Array.from(
     totals,
-    ([code, { quantity, unit }]) =>
-      `${amount(quantity, unit)} ${materialShortNames[code]}`
+    ([, { quantity, unit, name }]) =>
+      `${amount(quantity, unit)} ${materialShortName(name)}`
   ).join(' · ');
   const split = event.lots.length > 1;
   const actor = event.operator_name;

@@ -22,6 +22,8 @@ interface OverlayProps {
   close: () => void;
   drawer?: boolean;
   wide?: boolean;
+  className?: string;
+  closeIcon?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -31,6 +33,8 @@ export function Overlay({
   close,
   drawer,
   wide,
+  className,
+  closeIcon,
   children,
 }: OverlayProps) {
   return (
@@ -48,7 +52,8 @@ export function Overlay({
             drawer ? drawerClasses : modalClasses,
             !drawer &&
               wide &&
-              'w-[min(672px,_calc(100vw_-_24px))] mobile:[&_.form-grid]:grid-cols-1'
+              'w-[min(672px,_calc(100vw_-_24px))] mobile:[&_.form-grid]:grid-cols-1',
+            className
           )}
         >
           <div
@@ -63,13 +68,14 @@ export function Overlay({
             <Dialog.Description
               className={cn(description ? 'text-muted' : 'sr-only')}
             >
-              {description ?? 'Manufacturing order details'}
+              {description ??
+                (typeof title === 'string' ? title : 'Dialog details')}
             </Dialog.Description>
             <Dialog.Close
               className="icon-button grid place-items-center w-9 h-9 rounded-md border border-line text-muted bg-white hover:bg-surface"
               aria-label="Close"
             >
-              <X size={17} />
+              {closeIcon ?? <X size={17} />}
             </Dialog.Close>
           </div>
           {children}

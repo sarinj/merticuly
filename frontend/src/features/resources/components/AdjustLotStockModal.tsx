@@ -31,6 +31,7 @@ export function AdjustLotStockModal({
   pools,
   close,
 }: AdjustLotStockModalProps) {
+  const schema = adjustStockSchema(pools);
   const mutation = useAdjustStockMutation();
   const first = pools.find((pool) => pool.lots.some((lot) => !lot.closed));
   const openingLot = first?.lots.find((lot) => !lot.closed);
@@ -40,12 +41,8 @@ export function AdjustLotStockModal({
     control,
     setValue,
     formState: { errors },
-  } = useForm<
-    z.input<typeof adjustStockSchema>,
-    unknown,
-    z.infer<typeof adjustStockSchema>
-  >({
-    resolver: zodResolver(adjustStockSchema),
+  } = useForm<z.input<typeof schema>, unknown, z.infer<typeof schema>>({
+    resolver: zodResolver(schema),
     defaultValues: {
       resource_code: first?.code,
       lot_number: openingLot?.lot_number ?? '',

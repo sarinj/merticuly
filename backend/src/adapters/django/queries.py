@@ -7,7 +7,7 @@ from django.db.models.functions import Cast, Floor
 from django.utils import timezone
 
 from ...models import (
-    Event, ExecutionStatus, ManufacturingOrder, OCCUPIED, OrderStepExecution,
+    Event, ExecutionStatus, ImplantPiece, ManufacturingOrder, OCCUPIED, OrderStepExecution,
     Priority, MaterialConsumptionLog, MaterialLot, Resource, Status, StepMaterialRequirement, WorkingStep,
 )
 
@@ -55,32 +55,29 @@ def steps_with_stations():
     return list(WorkingStep.objects.prefetch_related("stations"))
 
 
-def recipes_by_step():
-    recipes = defaultdict(list)
-    rows = StepMaterialRequirement.objects.select_related("step", "resource").order_by("resource_id")
-    for row in rows:
-        recipes[(row.implant_category, row.step_id)].append(row)
-    return recipes
-
-
-def requirements(order, recipes, pools, execution):
-    baseline = {row.resource.code: row.baseline_quantity for row in recipes[(order.implant_category, order.current_step_id)]}
-    reserved_snapshot = execution.reserved_snapshot if execution and order.status in OCCUPIED else {}
+def requirements(order, pools, execution):
+    active = execution is not None and order.status in OCCUPIED
+    reserved_snapshot = execution.reserved_snapshot if active else {}
+    recipe = {row["resource_code"]: row for row in order.recipe_snapshot
+              if row["step_sequence"] == order.current_step.sequence_number}
+    codes = [code for code, row in recipe.items() if not active or code in reserved_snapshot or row["timing"] == "COMPLETE"]
     result = []
-    codes = reserved_snapshot if order.status in OCCUPIED else baseline
-    for code in codes:
+    for code in dict.fromkeys([*codes, *reserved_snapshot]):
         pool = pools[code]
         reserved = reserved_snapshot.get(code)
-        needed = baseline.get(code, Decimal(reserved) if reserved is not None else Decimal("0"))
+        timing = recipe[code]["timing"] if code in recipe else "START"
+        needed = Decimal(reserved if reserved is not None else recipe[code]["baseline_quantity"])
+        start_deficit = order.status == Status.QUEUED and timing == "START"
         result.append({
             "resource_code": pool.code, "name": pool.name, "unit": pool.unit, "category": pool.category,
             "baseline_quantity": needed,
             "reserved_quantity": Decimal(reserved) if reserved is not None else None,
+            "timing": timing,
             "active_lot_number": pool.active_lot_number,
             "reserved_lots": (execution.reserved_lots.get(code, {}) if code in reserved_snapshot else {}),
             "unreserved_available": pool.unreserved_available,
             "allocatable_unreserved": pool.allocatable_unreserved,
-            "deficit": max(Decimal("0"), needed - pool.allocatable_unreserved) if order.status == Status.QUEUED else Decimal("0"),
+            "deficit": max(Decimal("0"), needed - pool.allocatable_unreserved) if start_deficit else Decimal("0"),
         })
     return result
 
@@ -98,14 +95,16 @@ def current_execution(order):
     return next((row for row in reversed(order.loaded_executions) if row.step_id == order.current_step_id), None)
 
 
-def order_data(order, *, recipes=None, pools=None):
+def order_data(order, *, pools=None):
     execution = current_execution(order)
     details = execution_data(execution) if execution else None
-    if details is not None and recipes is not None and order.status != Status.DISPATCHED:
-        details["requirements"] = requirements(order, recipes, pools, execution)
+    if details is not None and pools is not None and order.status != Status.DISPATCHED:
+        details["requirements"] = requirements(order, pools, execution)
     return {
+        "primary_material_name": next((pools[row["resource_code"]].name for row in order.recipe_snapshot
+                                       if pools and pools[row["resource_code"]].category == "RAW_BIOMATERIAL"), None),
         "order_code": order.order_code, "case_reference": order.case_reference, "hospital_code": order.hospital_code,
-        "implant_category": order.implant_category, "implant_name": order.get_implant_category_display(),
+        "implant_category": order.implant_category, "implant_name": order.implant_name,
         "priority": order.priority, "status": order.status, "current_step": step_data(order.current_step),
         "target_delivery_date": order.target_delivery_date, "udi_code": order.udi_code,
         "active_material_lot": order.active_material_lot, "created_at": order.created_at, "completed_at": order.completed_at,
@@ -117,12 +116,11 @@ def order_data(order, *, recipes=None, pools=None):
 def floor_data():
     steps = steps_with_stations()
     pools = {pool.code: pool for pool in pools_with_allocatable_stock()}
-    recipes = recipes_by_step()
     orders = list(order_queryset().exclude(status=Status.DISPATCHED))
     orders.sort(key=lambda order: (order.priority != Priority.URGENT, current_execution(order).queued_at, order.pk))
     grouped = defaultdict(list)
     for order in orders:
-        grouped[order.current_step_id].append(order_data(order, recipes=recipes, pools=pools))
+        grouped[order.current_step_id].append(order_data(order, pools=pools))
     columns = []
     for step in steps:
         cards = grouped[step.pk]
@@ -201,7 +199,7 @@ def order_audit_data(order, pools):
     deductions = defaultdict(list)
     for log in order.consumption_logs.select_related("resource").order_by("pk"):
         deductions[log.step_execution_id].append({
-            "resource_code": log.resource.code, "quantity": log.quantity_consumed,
+            "resource_code": log.resource.code, "name": log.resource.name, "quantity": log.quantity_consumed,
             "unit": log.resource.unit, "lot_number": log.lot_number_snapshot,
         })
 
@@ -211,7 +209,7 @@ def order_audit_data(order, pools):
         lots = []
         if execution and event.event_type in (Event.STEP_STARTED, Event.RETURNED_TO_QUEUE):
             lots = [
-                {"resource_code": code, "unit": pools[code].unit, "lot_number": number, "quantity": Decimal(amount)}
+                {"resource_code": code, "name": pools[code].name, "unit": pools[code].unit, "lot_number": number, "quantity": Decimal(amount)}
                 for code, allocation in execution.reserved_lots.items() for number, amount in allocation.items()
             ]
         elif execution:
@@ -233,7 +231,7 @@ def order_detail(order_code: str):
     order = get_row(order_queryset(history=True), order_code=order_code)
     steps = steps_with_stations()
     pools = {pool.code: pool for pool in pools_with_allocatable_stock()}
-    payload = order_data(order, recipes=recipes_by_step(), pools=pools)
+    payload = order_data(order, pools=pools)
     requirements_data = (payload["current_execution"] or {}).get("requirements", [])
     options = defaultdict(list)
     for lot in MaterialLot.objects.filter(resource__code__in=[row["resource_code"] for row in requirements_data]).select_related("resource"):
@@ -288,7 +286,7 @@ def analytics():
     for row in recipe_rows:
         materials_by_step[row.step_id].add(row.resource.code)
         steps_by_material[row.resource.code][row.step_id] = step_data(row.step)
-        matrix[row.implant_category].append({
+        matrix[row.implant_id].append({
             "step_sequence": row.step.sequence_number, "resource_code": row.resource.code,
             "baseline_quantity": row.baseline_quantity,
         })
@@ -315,6 +313,9 @@ def analytics():
             ],
         } for step in steps],
         "recipe_matrix": dict(matrix),
+        "implant_options": list(ImplantPiece.objects.filter(
+            is_active=True, requirements__step__sequence_number=5, requirements__resource__code="UDI_KIT",
+        ).values("code", "name")),
     }
 
 
@@ -361,10 +362,12 @@ def orders_page(
         queryset = queryset.filter(status=status)
     default = ("current_step__sequence_number", F("completed_at").desc(nulls_first=True), "id")
     ordering = (ordering, "id") if ordering else default
-    recipes = recipes_by_step()
     pools = {pool.code: pool for pool in pools_with_allocatable_stock()}
+    known_pieces = dict(ManufacturingOrder.objects.order_by("implant_category", "-id").distinct("implant_category").values_list("implant_category", "implant_name"))
+    known_pieces.update(ImplantPiece.objects.values_list("code", "name"))
     return {
-        **paginate(queryset.order_by(*ordering), page, page_size, lambda order: order_data(order, recipes=recipes, pools=pools)),
+        "implant_options": [{"code": code, "name": name} for code, name in known_pieces.items()],
+        **paginate(queryset.order_by(*ordering), page, page_size, lambda order: order_data(order, pools=pools)),
         "facets": {"all": sum(counts.values()), "in_progress": counts.get(Status.IN_PROGRESS, 0),
                    "hold": counts.get(Status.ON_HOLD, 0), "queued": counts.get(Status.QUEUED, 0),
                    "dispatched": counts.get(Status.DISPATCHED, 0)},

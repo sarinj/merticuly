@@ -41,7 +41,7 @@ export const startStep = (
 
 export const completeStep = (
   code: string,
-  input: z.output<typeof completeStepSchema> & {
+  input: z.output<ReturnType<typeof completeStepSchema>> & {
     qa_verified: true;
     execution_id: number;
   }

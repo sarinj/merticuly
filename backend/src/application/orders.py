@@ -28,7 +28,7 @@ def release_step_materials(session: OrderSession, reserved: Reservation) -> str 
     for pool, lots in session.lock_materials(reserved.quantities.keys()):
         release_reservation(pool, lots, reserved)
         for lot in lots:
-            if lot.lot_number in reserved.lots[pool.code]:
+            if lot.lot_number in reserved.lots.get(pool.code, {}):
                 session.save_lot(pool, lot)
         session.save_pool(pool)
         if pool.is_raw_material:
@@ -63,7 +63,7 @@ class OrderCommands:
             lock_expected_step(session, execution_id)
             station = session.lock_station(station_code)
             require_station(code=station_code, is_down=station.is_down, occupied=station.occupied, capacity=station.capacity)
-            baseline = session.recipe()
+            baseline = session.recipe("START")
             materials = session.lock_materials(baseline.keys())
             allocations = {}
             material_lot = None
@@ -117,8 +117,9 @@ class OrderCommands:
             require_status(order.status, OrderStatus.IN_PROGRESS)
             step = lock_expected_step(session, execution_id)
             reserved = step.reservation
-            rows_by_code = group_consumption(consumptions, reserved.quantities)
-            materials = session.lock_materials(reserved.quantities.keys())
+            expected = {**session.recipe("COMPLETE"), **reserved.quantities}
+            rows_by_code = group_consumption(consumptions, expected)
+            materials = session.lock_materials(expected.keys())
             now = at or self.clock()
             actual = {}
             deductions = []
@@ -127,7 +128,7 @@ class OrderCommands:
                 allocation = consume_pool(pool, lots, rows_by_code[pool.code], reserved)
                 for lot in lots:
                     amount = allocation.get(lot.lot_number, ZERO)
-                    if amount or lot.lot_number in reserved.lots[pool.code]:
+                    if amount or lot.lot_number in reserved.lots.get(pool.code, {}):
                         session.save_lot(pool, lot)
                     if amount:
                         session.record_consumption(pool, lot, amount, operator, now)

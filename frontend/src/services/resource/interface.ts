@@ -1,21 +1,16 @@
-import type { Implant } from '../order/interface';
+import type { Implant, ImplantOption } from '../order/interface';
 import type { Quantity, Step, Unit } from '../shared/interface';
 
-export const resourceCodes = [
-  'TI_POWDER',
-  'PEEK_FILAMENT',
-  'STERILE_PACK',
-  'UDI_KIT',
-] as const;
+export type ResourceCode = string;
 
-export type ResourceCode = (typeof resourceCodes)[number];
-
-export const materialShortNames: Record<ResourceCode, string> = {
-  TI_POWDER: 'Ti-6Al-4V',
-  PEEK_FILAMENT: 'PEEK',
-  STERILE_PACK: 'Sterile Pack',
-  UDI_KIT: 'UDI Kit',
+const shortNames: Record<string, string> = {
+  'Ti-6Al-4V Powder': 'Ti-6Al-4V',
+  'PEEK Filament': 'PEEK',
+  'Autoclave Sterile Pack': 'Sterile Pack',
+  'Sterile UDI Kit': 'UDI Kit',
 };
+export const materialShortName = (name: string) =>
+  Object.hasOwn(shortNames, name) ? shortNames[name] : name;
 
 export interface Pool {
   code: ResourceCode;
@@ -62,6 +57,7 @@ export interface StepBreakdown {
 }
 
 export interface Analytics {
+  implant_options: ImplantOption[];
   resource_pools: InventoryPool[];
   step_breakdown: StepBreakdown[];
   recipe_matrix: Record<

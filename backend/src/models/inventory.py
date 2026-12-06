@@ -4,7 +4,7 @@ from django.utils import timezone
 
 from ..domain.inventory import available_stock, unreserved_stock
 from .operators import User
-from .orders import Implant, ManufacturingOrder, OrderStepExecution
+from .orders import ImplantPiece, ManufacturingOrder, OrderStepExecution
 from .production import WorkingStep
 
 
@@ -32,7 +32,7 @@ def quantity(**kwargs):
 
 
 class Resource(models.Model):
-    code = models.CharField(max_length=20, unique=True, choices=ResourceCode)
+    code = models.CharField(max_length=20, unique=True)
     name = models.CharField(max_length=80)
     category = models.CharField(max_length=20, choices=ResourceCategory)
     unit = models.CharField(max_length=5, choices=[(unit, unit) for unit in ("g", "units")])
@@ -52,12 +52,10 @@ class Resource(models.Model):
             ),
             models.CheckConstraint(
                 condition=(
-                    Q(code__in=[ResourceCode.TI_POWDER, ResourceCode.PEEK_FILAMENT],
-                      category=ResourceCategory.RAW_BIOMATERIAL, unit="g")
-                    | Q(code=ResourceCode.STERILE_PACK, category=ResourceCategory.STERILE_CONSUMABLE, unit="units")
-                    | Q(code=ResourceCode.UDI_KIT, category=ResourceCategory.PACKAGING_KIT, unit="units")
+                    Q(category=ResourceCategory.RAW_BIOMATERIAL, unit="g")
+                    | Q(category__in=[ResourceCategory.STERILE_CONSUMABLE, ResourceCategory.PACKAGING_KIT], unit="units")
                 ),
-                name="physical_resource_code_category_unit",
+                name="physical_resource_category_unit",
             ),
         ]
 
@@ -94,15 +92,22 @@ class MaterialLot(models.Model):
         return unreserved_stock(self.total_stock, self.consumed_total, self.reserved_quantity)
 
 
+class MaterialTiming(models.TextChoices):
+    START = "START", "On Step Start"
+    COMPLETE = "COMPLETE", "On Step Complete"
+
+
 class StepMaterialRequirement(models.Model):
-    implant_category = models.CharField(max_length=20, choices=Implant)
+    implant = models.ForeignKey(ImplantPiece, to_field="code", db_column="implant_category",
+                                related_name="requirements", on_delete=models.CASCADE)
+    timing = models.CharField(max_length=8, choices=MaterialTiming, default=MaterialTiming.START)
     step = models.ForeignKey(WorkingStep, on_delete=models.PROTECT, related_name="requirements")
     resource = models.ForeignKey(Resource, on_delete=models.PROTECT)
     baseline_quantity = quantity()
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["implant_category", "step", "resource"], name="unique_recipe_resource"),
+            models.UniqueConstraint(fields=["implant", "step", "resource"], name="unique_recipe_resource"),
             models.CheckConstraint(condition=Q(baseline_quantity__gt=0), name="positive_baseline"),
         ]
 

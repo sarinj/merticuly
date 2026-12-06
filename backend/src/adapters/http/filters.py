@@ -1,6 +1,6 @@
 from rest_framework import serializers as fields
 
-from ...models import Implant, Priority, ResourceCode, Status
+from ...models import ImplantPiece, ManufacturingOrder, Priority, Resource, Status
 from ...application.query_filters import ORDERING_FIELDS
 from ...domain.inventory import MOVEMENT_KINDS
 
@@ -14,13 +14,25 @@ class PageFilters(fields.Serializer):
 
 class OrderFilters(PageFilters):
     status = fields.ChoiceField(choices=Status, required=False)
-    implant_category = fields.ChoiceField(choices=Implant, required=False)
+    implant_category = fields.CharField(max_length=20, required=False)
     priority = fields.ChoiceField(choices=Priority, required=False)
     ordering = fields.ChoiceField(choices=[*ORDERING_FIELDS, *(f"-{field}" for field in ORDERING_FIELDS)], required=False)
 
 
+    def validate_implant_category(self, value):
+        if not (ImplantPiece.objects.filter(code=value).exists() or ManufacturingOrder.objects.filter(implant_category=value).exists()):
+            raise fields.ValidationError("Choose an existing implant category.")
+        return value
+
+
 class LedgerFilters(PageFilters):
-    resource = fields.ChoiceField(choices=ResourceCode, required=False)
+    resource = fields.CharField(max_length=20, required=False)
+
+
+    def validate_resource(self, value):
+        if not Resource.objects.filter(code=value).exists():
+            raise fields.ValidationError("Choose an existing material pool.")
+        return value
 
 
 class MovementFilters(LedgerFilters):

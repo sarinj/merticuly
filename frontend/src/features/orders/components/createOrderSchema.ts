@@ -8,12 +8,7 @@ export const createOrderSchema = z.object({
       'Use CASE-TH- followed by four digits, for example CASE-TH-4092'
     ),
   hospital_code: z.string().trim().min(3).max(24),
-  implant_category: z.enum([
-    'CRANIAL_TI',
-    'MANDIBULAR_TI',
-    'ORBITAL_TI',
-    'CRANIAL_PEEK',
-  ]),
+  implant_category: z.string().min(1, 'Select an active implant piece').max(20),
   target_delivery_date: z
     .string()
     .min(1, 'Target surgical date is required')

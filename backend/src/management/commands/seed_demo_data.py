@@ -14,7 +14,7 @@ from src.bootstrap import inventory, orders
 from src.domain.inventory import Consumption
 from src.models import (
     AdjustmentReason, Implant, ManufacturingOrder, MaterialLot, Priority, Resource, User, ResourceCategory, ResourceCode,
-    Station, Status, StepMaterialRequirement, WorkingStep,
+    ImplantPiece, MaterialTiming, Station, Status, StepMaterialRequirement, WorkingStep,
 )
 
 STEPS = [
@@ -25,8 +25,8 @@ STEPS = [
     ("udi-packaging", "Labelling & UDI", "UDI", ["Pack Bay #01", "Pack Bay #02"]),
 ]
 POOLS = [
-    (ResourceCode.TI_POWDER, ResourceCategory.RAW_BIOMATERIAL, "g", 105, 50, "LOT-TI-26118C"),
-    (ResourceCode.PEEK_FILAMENT, ResourceCategory.RAW_BIOMATERIAL, "g", 500, 80, "LOT-PK-26044B"),
+    (ResourceCode.TI_POWDER, ResourceCategory.RAW_BIOMATERIAL, "g", 105, 60, "LOT-TI-26118C"),
+    (ResourceCode.PEEK_FILAMENT, ResourceCategory.RAW_BIOMATERIAL, "g", 500, 100, "LOT-PK-26044B"),
     (ResourceCode.STERILE_PACK, ResourceCategory.STERILE_CONSUMABLE, "units", 50, 10, "LOT-SP-2603"),
     (ResourceCode.UDI_KIT, ResourceCategory.PACKAGING_KIT, "units", 50, 10, "LOT-UDI-2609"),
 ]
@@ -105,6 +105,7 @@ class Command(BaseCommand):
                 defaults={"name": name, "role": role, "is_active": code in ("OP-AM-12", "OP-AM-08")},
             )
             actors[code] = as_actor(user)
+        initialize_stations = not ManufacturingOrder.objects.exists()
         steps = {}
         for index, (code, name, short, stations) in enumerate(STEPS, 1):
             step, _ = WorkingStep.objects.get_or_create(sequence_number=index, defaults={
@@ -112,8 +113,9 @@ class Command(BaseCommand):
                 "max_concurrent_capacity": len(stations), "station_codes": stations,
             })
             steps[index] = step
-            for station in stations:
-                Station.objects.get_or_create(step=step, code=station)
+            if initialize_stations:
+                for station in stations:
+                    Station.objects.get_or_create(step=step, code=station)
         WorkingStep.objects.select_for_update(no_key=True).get(pk=steps[1].pk)
         if ManufacturingOrder.objects.filter(order_code="ORD-2026-091", case_reference="CASE-TH-4091").exists():
             self.stdout.write("Demo data already installed.")
@@ -121,6 +123,8 @@ class Command(BaseCommand):
         if ManufacturingOrder.objects.exists() or Resource.objects.exists():
             raise CommandError("Seed the demo snapshot into an empty manufacturing database.")
 
+        for code, label in Implant.choices:
+            ImplantPiece.objects.get_or_create(code=code, defaults={"name": label})
         pools = {
             code: Resource.objects.create(
                 code=code, name=code.label, category=category, unit=unit,
@@ -139,7 +143,7 @@ class Command(BaseCommand):
         )
         matrix = recipes()
         StepMaterialRequirement.objects.bulk_create([
-            StepMaterialRequirement(implant_category=implant, step=steps[sequence], resource=pools[code],
+            StepMaterialRequirement(implant_id=implant, step=steps[sequence], resource=pools[code],
                                     baseline_quantity=quantity)
             for implant, rows in matrix.items() for sequence, (code, quantity) in rows.items()
         ])
@@ -187,4 +191,9 @@ class Command(BaseCommand):
             ResourceCode.TI_POWDER, TI_LOT, Decimal("47.5"), Decimal("45"), AdjustmentReason.CYCLE_COUNT,
             actors["OP-AM-12"], "Sieve residue loss after the cycle count",
         )
+        # Publish the Settings example after pinning the twelve historical orders to their original recipes.
+        StepMaterialRequirement.objects.filter(step__sequence_number__in=[3, 5]).update(timing=MaterialTiming.COMPLETE)
+        StepMaterialRequirement.objects.create(implant_id=Implant.CRANIAL_TI, step=steps[2],
+                                              resource=pools[ResourceCode.PEEK_FILAMENT], baseline_quantity=12)
+        ImplantPiece.objects.update(revision=2)
         self.stdout.write(self.style.SUCCESS("Replayed twelve demo orders with reconciled physical stock."))

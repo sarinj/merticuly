@@ -36,7 +36,8 @@ def test_seed_reconciles_all_ledgers_and_is_idempotent():
         assert sum(lot.total_stock for lot in resource.lots.all()) == resource.total_stock
         assert sum(lot.consumed_total for lot in resource.lots.all()) == resource.consumed_total
         assert sum(lot.reserved_quantity for lot in resource.lots.all()) == resource.reserved_quantity
-    assert StepMaterialRequirement.objects.count() == 12
+    assert StepMaterialRequirement.objects.count() == 13
+    assert len(order(84).recipe_snapshot) == 3
     assert not StepMaterialRequirement.objects.filter(step__sequence_number__in=[1, 4]).exists()
     receipt = ResourceReplenishmentLog.objects.get(resource__code=TI)
     adjustment = StockAdjustment.objects.get(lot__resource__code=TI)

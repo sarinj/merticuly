@@ -38,7 +38,6 @@ SPECTACULAR_SETTINGS = {
     "ENUM_NAME_OVERRIDES": {
         "OrderStatus": "src.models.Status.values",
         "ExecutionStatus": "src.models.ExecutionStatus.values",
-        "MaterialCode": "src.models.ResourceCode.values",
     },
 }
 CORS_ALLOWED_ORIGINS = os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")

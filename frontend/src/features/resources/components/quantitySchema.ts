@@ -1,11 +1,8 @@
 import { z } from 'zod';
-import type { ResourceCode } from '@/services/resource/interface';
+import type { Unit } from '@/services/shared/interface';
 
-export function validLotQuantity(code: ResourceCode, value: number) {
-  return (
-    (code !== 'UDI_KIT' && code !== 'STERILE_PACK') || Number.isInteger(value)
-  );
-}
+export const validLotQuantity = (unit: Unit | undefined, value: number) =>
+  unit !== 'units' || Number.isInteger(value);
 
 export const quantity = z
   .union([z.number(), z.string().trim().min(1, 'Enter a quantity')])

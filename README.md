@@ -61,6 +61,8 @@ The dashboard’s `udi_generated_count` counts dispatched orders with a generate
 4. Open `ORD-2026-081` and choose **Resume Current Step** or **Send Back to Rework**. Sign with the local demo QA username `OP-QA-01` and password `demo-qa-release`. The timeline records the reviewer who authorized the decision.
 5. To see a split deduction, receive 3 g of titanium into a new lot, complete printing on `ORD-2026-084` using its reserved amount, then start and complete printing on `ORD-2026-083`. Search the **Stock Movement Ledger** for that order. Its two printing entries account for 45 g and 3 g.
 
+Open **Settings** to edit an implant’s five-step recipe, assign stations to steps, or change material pool thresholds. **Save Recipe** publishes the complete recipe for future orders. Each order keeps the recipe and implant name recorded at intake. Rows marked **On Step Start** reserve stock when work begins. Rows marked **On Step Complete** draw from available lots when the operator confirms actual usage. Both timings post actual consumption at completion. The final step requires a UDI kit for dispatch.
+
 The [hands-on practice guide](INTERVIEW_PRACTICE.md) walks through these cases in a separate demo database. Fresh seeds use non-overlapping station schedules. Existing installations preserve their recorded history.
 
 ## Architecture
@@ -73,7 +75,7 @@ The backend separates business rules from Django and DRF. Within `backend/src/`,
 
 The `src.models` package groups Django models into production, orders, inventory, and operators. Django registers the app under the `manufacturing` label for compatibility with the existing tables and migrations.
 
-The Django write adapters acquire locks on the order, current step, and execution before station and inventory locks. Inventory operations acquire the pool lock before its lot locks. Starting a step reserves the oldest available lots. Completion writes per-lot deductions, execution and order state, and audit events in one transaction. Rework releases the held step's reservation and retains posted consumption.
+The Django write adapters acquire locks on the order, current step, and execution before station and inventory locks. Inventory operations acquire the pool lock before its lot locks. Starting a step reserves the oldest available lots for its start-timed materials. Completion writes per-lot deductions, execution and order state, and audit events in one transaction. Rework releases the held step's reservation and retains posted consumption.
 
 The interface uses synthetic case references. Visible order, production and inventory views poll every ten seconds so a second operator can see changes on another terminal. The sidebar selects the demo operator for ordinary manufacturing and inventory actions. Hold release uses Django authentication and the `manufacturing.release_quality_hold` permission. The API obtains the signatory from the authenticated account. Use the demo credentials on localhost and HTTPS for any remote sign-off. To set the demo password on first seed, set `DEMO_QA_PASSWORD` before starting. For an existing account use `docker compose exec backend python manage.py changepassword OP-QA-01`.
 

@@ -120,6 +120,7 @@ export function StartStep({ order, execution }: StartStepProps) {
             {execution.requirements.map((row) => (
               <span key={row.resource_code}>
                 {amount(row.baseline_quantity, row.unit)} {row.name}
+                {row.timing === 'COMPLETE' && ' · allocated at completion'}
               </span>
             ))}
           </div>

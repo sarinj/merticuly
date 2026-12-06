@@ -1,8 +1,16 @@
 from django.urls import path
 
-from . import views
+from . import settings_views, views
 
 urlpatterns = [
+    path("settings/", settings_views.SettingsView.as_view()),
+    path("settings/pieces/", settings_views.CreatePiece.as_view()),
+    path("settings/pieces/<slug:key>/", settings_views.EditPiece.as_view()),
+    path("settings/pieces/<slug:key>/recipe/", settings_views.EditRecipe.as_view()),
+    path("settings/stations/", settings_views.CreateStation.as_view()),
+    path("settings/stations/<int:key>/", settings_views.EditStation.as_view()),
+    path("settings/pools/", settings_views.CreatePool.as_view()),
+    path("settings/pools/<slug:key>/", settings_views.EditPool.as_view()),
     path("operators/", views.OperatorDirectoryView.as_view()),
     path("resources/movements/", views.StockMovementView.as_view()),
     path("resources/adjust/", views.StockAdjustmentView.as_view()),

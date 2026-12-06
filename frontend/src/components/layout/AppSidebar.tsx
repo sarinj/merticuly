@@ -66,7 +66,13 @@ export function AppSidebar() {
                       href={href}
                       aria-current={isActive ? 'page' : undefined}
                     >
-                      <Icon className="size-5 shrink-0" aria-hidden="true" />
+                      {typeof Icon === 'string' ? (
+                        <span className="grid size-5 shrink-0 place-items-center">
+                          <Image src={Icon} alt="" width={17} height={17} />
+                        </span>
+                      ) : (
+                        <Icon className="size-5 shrink-0" aria-hidden="true" />
+                      )}
                       <span className="narrow:sr-only">{label}</span>
                     </Link>
                   </SidebarMenuButton>
