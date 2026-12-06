@@ -9,9 +9,9 @@ import { makeQueryClient } from '@/services/shared/queryClient';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { OperatorSwitch } from './OperatorSwitch';
-import { CreateOrderModal } from './CreateOrderModal';
+import { CreateOrderModal } from '@/features/orders/components/CreateOrderModal';
 import { OrderOverlayContext } from '@/hooks/useOpenOrder';
-import { OrderTraceabilityDrawer } from '@/components/drawer/OrderTraceabilityDrawer';
+import { OrderTraceabilityDrawer } from '@/features/orders/components/OrderTraceabilityDrawer';
 
 const nav = [
   ['/', 'Dashboard Overview', 'dashboard', 15],

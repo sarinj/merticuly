@@ -5,11 +5,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { CircleCheck } from 'lucide-react';
 import type { z } from 'zod';
 import type { InventoryPool } from '@/services/resource/interface';
-import { useAdjustStock } from '../hooks/useResourceMutations';
-import {
-  adjustmentReasons,
-  adjustStockSchema,
-} from '@/lib/schemas/mes-schemas';
+import { useAdjustStockMutation } from '@/services/resource/query/resourceMutation';
+import { adjustmentReasons, adjustStockSchema } from './adjustStockSchema';
 import { Button } from '@/components/ui/button';
 import { Overlay } from '@/components/ui/dialog';
 import { Field, FormError } from '@/components/ui/forms';
@@ -33,7 +30,7 @@ export function AdjustLotStockModal({
   pools,
   close,
 }: AdjustLotStockModalProps) {
-  const mutation = useAdjustStock();
+  const mutation = useAdjustStockMutation();
   const first = pools.find((pool) => pool.lots.some((lot) => !lot.closed));
   const openingLot = first?.lots.find((lot) => !lot.closed);
   const {

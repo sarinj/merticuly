@@ -1,8 +1,6 @@
 import type { z } from 'zod';
-import type {
-  adjustStockSchema,
-  replenishResourceSchema,
-} from '@/lib/schemas/mes-schemas';
+import type { adjustStockSchema } from '@/features/resources/components/adjustStockSchema';
+import type { replenishResourceSchema } from '@/features/resources/components/replenishResourceSchema';
 import { postAsOperator } from '../shared/axiosClient';
 import type { ApiGet, Filters, Page } from '../shared/interface';
 import type { Analytics, StockMovement } from './interface';

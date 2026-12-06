@@ -8,17 +8,17 @@ import type { z } from 'zod';
 import { materialShortNames } from '@/services/resource/interface';
 import type { OrderDetail, Requirement } from '@/services/order/interface';
 import {
-  useCompleteStep,
-  useHoldOrder,
-  useResolveHold,
-  useStartStep,
-} from '@/hooks/useMesMutations';
+  useCompleteStepMutation,
+  useHoldOrderMutation,
+  useResolveHoldMutation,
+  useStartStepMutation,
+} from '@/services/order/query/orderMutation';
 import {
   completeStepSchema,
   holdOrderSchema,
   reworkOrderSchema,
   startStepSchema,
-} from '@/lib/schemas/mes-schemas';
+} from './stepActionSchemas';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SelectControl } from '@/components/ui/select';
@@ -31,7 +31,7 @@ interface StartStepProps {
 }
 
 export function StartStep({ order }: StartStepProps) {
-  const mutation = useStartStep(order.order_code);
+  const mutation = useStartStepMutation(order.order_code);
   const available = order.stations.filter(
     (station) => !station.occupied && !station.is_down
   );
@@ -140,7 +140,7 @@ interface HoldFormProps {
 }
 
 function HoldForm({ code, cancel }: HoldFormProps) {
-  const mutation = useHoldOrder(code);
+  const mutation = useHoldOrderMutation(code);
   const {
     register,
     handleSubmit,
@@ -182,7 +182,7 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
   const [hold, setHold] = useState(false);
   const sequence = order.current_step.sequence_number;
   const final = sequence === 5;
-  const mutation = useCompleteStep(order.order_code);
+  const mutation = useCompleteStepMutation(order.order_code);
   const {
     register,
     handleSubmit,
@@ -417,7 +417,7 @@ interface ReworkFormProps {
 
 function ReworkForm({ order, cancel }: ReworkFormProps) {
   const schema = reworkOrderSchema(order.current_step.sequence_number);
-  const mutation = useResolveHold(order.order_code);
+  const mutation = useResolveHoldMutation(order.order_code);
   const {
     register,
     handleSubmit,
@@ -485,7 +485,7 @@ interface ResolveHoldProps {
 
 export function ResolveHold({ order }: ResolveHoldProps) {
   const [rework, setRework] = useState(false);
-  const mutation = useResolveHold(order.order_code);
+  const mutation = useResolveHoldMutation(order.order_code);
   const execution = order.current_execution;
   return (
     <section className="action-panel hold-panel">

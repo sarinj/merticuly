@@ -17,9 +17,9 @@ import type {
   Pool,
 } from '@/services/resource/interface';
 import { ictTimestamp } from '@/lib/ict';
-import { useResourceAnalyticsQuery } from '@/hooks/useResourceAnalyticsQuery';
+import { useResourceAnalyticsQuery } from '@/services/resource/query/useResourceAnalyticsQuery';
 import { useOpenOrder } from '@/hooks/useOpenOrder';
-import { useResourceLedgerQuery } from '../hooks/useResourceLedgerQuery';
+import { useResourceLedgerQuery } from '@/services/resource/query/useResourceLedgerQuery';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SelectControl } from '@/components/ui/select';

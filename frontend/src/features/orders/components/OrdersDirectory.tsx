@@ -11,7 +11,7 @@ import {
 } from '@/services/order/interface';
 import { materialShortNames } from '@/services/resource/interface';
 import type { Filters } from '@/services/shared/interface';
-import { useOrdersQuery } from '../hooks/useOrdersQuery';
+import { useOrdersQuery } from '@/services/order/query/useOrdersQuery';
 import { useOpenOrder } from '@/hooks/useOpenOrder';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';

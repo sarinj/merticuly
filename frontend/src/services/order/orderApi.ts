@@ -1,11 +1,11 @@
 import type { z } from 'zod';
 import type {
   completeStepSchema,
-  createOrderSchema,
   holdOrderSchema,
   reworkOrderSchema,
   startStepSchema,
-} from '@/lib/schemas/mes-schemas';
+} from '@/features/orders/components/stepActionSchemas';
+import type { createOrderSchema } from '@/features/orders/components/createOrderSchema';
 import { postAsOperator } from '../shared/axiosClient';
 import type { ApiGet, Filters } from '../shared/interface';
 import type { OrderDetail, OrdersPage } from './interface';

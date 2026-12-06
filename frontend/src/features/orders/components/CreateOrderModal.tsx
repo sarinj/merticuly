@@ -11,9 +11,9 @@ import {
   type Pool,
   type ResourceCode,
 } from '@/services/resource/interface';
-import { useResourceAnalyticsQuery } from '@/hooks/useResourceAnalyticsQuery';
-import { useCreateOrder } from '@/hooks/useMesMutations';
-import { createOrderSchema } from '@/lib/schemas/mes-schemas';
+import { useResourceAnalyticsQuery } from '@/services/resource/query/useResourceAnalyticsQuery';
+import { useCreateOrderMutation } from '@/services/order/query/orderMutation';
+import { createOrderSchema } from './createOrderSchema';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -118,7 +118,7 @@ interface CreateOrderModalProps {
 
 export function CreateOrderModal({ close }: CreateOrderModalProps) {
   const analytics = useResourceAnalyticsQuery();
-  const mutation = useCreateOrder();
+  const mutation = useCreateOrderMutation();
   const {
     register,
     handleSubmit,

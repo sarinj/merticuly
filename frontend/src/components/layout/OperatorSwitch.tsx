@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useSyncExternalStore } from 'react';
-import { useOperatorDirectoryQuery } from '@/hooks/useOperatorDirectoryQuery';
+import { useOperatorDirectoryQuery } from '@/services/operator/query/useOperatorDirectoryQuery';
 import {
   readOperator,
   selectOperator,

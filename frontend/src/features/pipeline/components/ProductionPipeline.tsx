@@ -10,7 +10,7 @@ import {
 import { materialShortNames } from '@/services/resource/interface';
 import { Status, type Order } from '@/services/order/interface';
 import type { FloorStep, Pipeline } from '@/services/pipeline/interface';
-import { usePipelineQuery } from '../hooks/usePipelineQuery';
+import { usePipelineQuery } from '@/services/pipeline/query/usePipelineQuery';
 import { useOpenOrder } from '@/hooks/useOpenOrder';
 import { Button } from '@/components/ui/button';
 import {

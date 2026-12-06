@@ -11,7 +11,7 @@ import {
   type OrderDetail,
 } from '@/services/order/interface';
 import type { Unit } from '@/services/shared/interface';
-import { useOrderDetailQuery } from '@/hooks/useOrderDetailQuery';
+import { useOrderDetailQuery } from '@/services/order/query/useOrderDetailQuery';
 import { Overlay } from '@/components/ui/dialog';
 import { ictTimestamp } from '@/lib/ict';
 import { amount, Badge, QueryMessage, StatusBadge } from '@/components/ui/mes';

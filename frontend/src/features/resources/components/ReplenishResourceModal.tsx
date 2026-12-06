@@ -5,8 +5,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import type { z } from 'zod';
 import { PlusSquare } from 'lucide-react';
 import type { Pool } from '@/services/resource/interface';
-import { useReplenishResource } from '../hooks/useResourceMutations';
-import { replenishResourceSchema } from '@/lib/schemas/mes-schemas';
+import { useReplenishResourceMutation } from '@/services/resource/query/resourceMutation';
+import { replenishResourceSchema } from './replenishResourceSchema';
 import { Overlay } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -24,7 +24,7 @@ export function ReplenishResourceModal({
   pools,
   close,
 }: ReplenishResourceModalProps) {
-  const mutation = useReplenishResource();
+  const mutation = useReplenishResourceMutation();
   const {
     register,
     handleSubmit,

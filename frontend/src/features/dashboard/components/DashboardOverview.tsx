@@ -7,7 +7,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Status, type Order } from '@/services/order/interface';
 import type { Dashboard } from '@/services/dashboard/interface';
 import type { FloorStep } from '@/services/pipeline/interface';
-import { useDashboardQuery } from '../hooks/useDashboardQuery';
+import { useDashboardQuery } from '@/services/dashboard/query/useDashboardQuery';
 import { useOpenOrder } from '@/hooks/useOpenOrder';
 import { DashboardPool } from './DashboardPool';
 import { Button } from '@/components/ui/button';
