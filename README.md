@@ -10,6 +10,8 @@ Install Docker with Compose, then run this command from the project root.
 docker compose up --build
 ```
 
+Read the [one-page assignment summary](SUMMARY_ONE_PAGER.md) for the operating rules, design decisions, and user manual.
+
 Open [Meticuly MES](http://localhost:3000). The API is served at [localhost:8000/api/v1](http://localhost:8000/api/v1/dashboard/summary/). The backend applies migrations and installs the 12-order demo snapshot during startup. The PostgreSQL volume persists activity across restarts. Running the seed again preserves that activity. A fresh database includes two titanium lots, a historical split deduction on `ORD-2026-074`, a titanium receipt, and a cycle-count adjustment. The resulting titanium pool has 45g unreserved.
 
 To start with a clean demo alongside an existing Docker database, create a separate database once and point Compose at it. Set `POSTGRES_DB` in the repository's local `.env` file to keep using that database on subsequent starts.
@@ -47,13 +49,17 @@ Django reads `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST
 
 Use [Swagger UI](http://localhost:8000/api/docs/) to inspect requests and responses or try endpoints against the running API. Download the [OpenAPI schema](http://localhost:8000/api/schema/) for use in other tools.
 
+The dashboard’s `udi_generated_count` counts dispatched orders with a generated identifier. Existing v1 clients can read the same count through the deprecated `udi_verified_count` alias.
+
 ## Use the demo
 
-1. Open **New Manufacturing Order** and enter an anonymized case reference, hospital code, implant category, due date, and priority. Review the estimated allocation for all five steps before submitting.
-2. Open a queued order from the pipeline or directory. Choose your operator from the sidebar, select an available station, and start work.
-3. Open the order again, select each lot you used, and enter the quantity from each. Choose **Split Across Second Lot** to add a lot. Confirm to deduct stock and record operator verification. Steps 1–4 queue the next step. Step 5 generates a UDI and dispatches the order.
-4. Open `ORD-2026-081` to see a seeded quality hold. Resume at the same station or send the order to an earlier step for a new attempt.
-5. On **Resource & Inventory**, replenish titanium to clear the stock deficit on `ORD-2026-083`. A printer slot must also open before the step can start. Use **Adjust Stock** to record a lot count correction. Search the **Stock Movement Ledger** for consumption, receiving, and adjustments by order, lot, or operator.
+1. Open **New Manufacturing Order** and enter a synthetic case reference, hospital code, implant category, due date, and priority. Review the estimate and submit. The drawer opens with the new order ID and its first step.
+2. Choose your operator in the sidebar. In a queued order, select an available station and start work.
+3. Enter the actual quantity from each lot used. Choose **Add Lot** to split consumption. Steps 1–4 queue the next step. At step 5, confirming consumption of at least one whole UDI kit generates the identifier and dispatches the order.
+4. Open `ORD-2026-081` and choose **Resume Current Step** or **Send Back to Rework**. Sign with the local demo QA username `OP-QA-01` and password `demo-qa-release`. The timeline records the reviewer who authorized the decision.
+5. To see a split deduction, receive 3 g of titanium into a new lot, complete printing on `ORD-2026-084` using its reserved amount, then start and complete printing on `ORD-2026-083`. Search the **Stock Movement Ledger** for that order. Its two printing entries account for 45 g and 3 g.
+
+The [hands-on practice guide](INTERVIEW_PRACTICE.md) walks through these cases in a separate demo database. Fresh seeds use non-overlapping station schedules. Existing installations preserve their recorded history.
 
 ## Architecture
 
@@ -67,7 +73,7 @@ The `src.models` package groups Django models into production, orders, inventory
 
 The Django write adapters acquire locks on the order, current step, and execution before station and inventory locks. Inventory operations acquire the pool lock before its lot locks. Starting a step reserves the oldest available lots. Completion writes per-lot deductions, execution and order state, and audit events in one transaction. Rework releases the held step's reservation and retains posted consumption.
 
-This is an assignment prototype for anonymized, synthetic data. The sidebar starts with the seeded demo operator, Somchai Charoen. Switching operator applies to subsequent actions in the current browser tab. The API records the selected user on audit and stock movements. Authentication and role-based authorization are outside the prototype scope.
+The interface uses synthetic case references. Visible order, production and inventory views poll every ten seconds so a second operator can see changes on another terminal. The sidebar selects the demo operator for ordinary manufacturing and inventory actions. Hold release uses Django authentication and the `manufacturing.release_quality_hold` permission. The API obtains the signatory from the authenticated account. Use the demo credentials on localhost and HTTPS for any remote sign-off. To set the demo password on first seed, set `DEMO_QA_PASSWORD` before starting. For an existing account use `docker compose exec backend python manage.py changepassword OP-QA-01`.
 
 ## Verify
 
@@ -77,12 +83,23 @@ Backend tests live in `backend/test/` and mirror the source layout. For example,
 cd backend
 ../.venv/bin/pytest -q
 cd ../frontend
+npm run lint
 npm run typecheck
 npm run build
 ```
 
 Run the backend tests against PostgreSQL because they exercise row locks. The database role needs permission to create a test database.
 
+Run the browser suite from `frontend/` with Docker Compose 2.24.4+ and ports 13000 and 18000 available.
+
+```sh
+npm ci
+npx playwright install chromium
+npm run test:e2e
+```
+
+The browser runner builds the application, seeds its own database, and removes its Compose project after the run. GitHub Actions runs the PostgreSQL suite, migration check, frontend lint and type checks, production build, and browser tests on pushes and pull requests.
+
 ## AI tool use
 
-OpenAI Codex implemented and verified the prototype from the supplied specification. The Figma Rust MCP provided the six visual references and the exported shared navigation and utility icons.
+OpenAI Codex implemented the prototype and exercised it in a browser. Review exposed a zero-kit dispatch and a stock warning that persisted after a receipt on another terminal. Both scenarios are covered by the verification workflow. The Figma Rust MCP provided the visual references and shared interface icons.

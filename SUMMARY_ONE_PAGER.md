@@ -1,29 +1,26 @@
 # Meticuly MES assignment summary
 
-## 1. Requirements
+## Requirements
 
-Meticuly MES tracks manufacturing orders for four personalized implant categories through five shop-floor stages, from CAD design to UDI labelling and dispatch. Operators need to see which stations are occupied, which orders are queued or overdue, and where available stock limits work. The inventory view tracks titanium powder, PEEK filament, autoclave sterile packs, and sterile UDI kits. The demo contains twelve orders, including nine active orders and three dispatches, and uses anonymized case references.
+A shop-floor operator needs to create an implant order, find its current stage, advance it when a station is free, and trace the materials used. A supervisor needs one view of queued, active, held and dispatched orders. The local demo starts with twelve synthetic orders across five stages from CAD design to labelling and dispatch.
 
-## 2. Functional specification
+## From requirements to operating rules
 
-Each order starts in the CAD queue. Urgent orders precede standard orders, and orders of the same priority queue by arrival time. Intake compares the five-step recipe estimate with available resources and allows submission when a later step shows a shortfall. Starting a step requires an idle station and sufficient unreserved physical stock when a recipe calls for it. CAD and quality inspection require station capacity alone. The system records exactly what it reserved.
+**Intake estimates demand. Starting work reserves stock.** A titanium order can enter CAD while the powder for printing is short. This lets design work proceed without promising the same powder to two printers. Starting a material-consuming stage requires both a free station and enough unreserved stock. The operator records the actual quantities by lot at completion, so the ledger can explain a difference from the estimate.
 
-Completion reconciles the reservation against the operator's verified actual quantities. The system releases the reservation, posts one ledger entry per lot used, and queues the next step. At step five, it generates a UDI and records dispatch. A quality hold retains the assigned station and inventory reservations. Resuming keeps both assignments. Sending the order to an earlier stage releases the held step's reservation, retains earlier consumption records, and opens a new attempt at the selected stage. Receiving increases stock for a recorded lot. Stock adjustments capture a lot count correction and preserve active reservations. Both appear alongside consumption in the Stock Movement Ledger.
+**Rework preserves prior consumption.** Powder already used in a print cannot return to inventory when QA sends the order back. The system releases the held attempt’s outstanding reservation, keeps its deductions, and opens a new attempt. Final packaging requires at least one whole UDI kit. Dispatch records the generated identifier, kit lot and operator.
 
-## 3. Software design
+## Software design
 
-Next.js App Router Server Components prefetch with native `fetch` and hydrate TanStack Query. Axios handles browser requests, and successful mutations refresh affected MES data. TanStack Table renders the dashboard orders, directory, resource breakdown, and Stock Movement Ledger. React Hook Form and Zod validate action forms, and Django REST Framework validates incoming requests.
+Next.js and TypeScript present the floor, directory and inventory views over a Django REST API and PostgreSQL. Step completion updates the order, lot balances and audit trail in one transaction. Database locks serialize competing station or stock claims. Visible floor and inventory views refresh every ten seconds to pick up other operators’ work. A hold release requires a credentialed reviewer with QA permission, and the audit records that reviewer.
 
-Django services use atomic transactions and `select_for_update()` to serialize competing claims on stations and resources. PostgreSQL 16 stores decimal quantities, enforces capacity and uniqueness constraints, and keeps state changes and ledger writes in the same transaction. The dashboard, pipeline, directory, and inventory views read this shared state.
+## Simplified user manual
 
-## 4. Simplified user manual
+1. Choose **New Manufacturing Order**, enter a synthetic case reference and delivery details, and review the material estimate. The new order opens in its CAD queue.
+2. Select a free station and start. At completion, confirm the physical lots and quantities used. The order queues for its next stage.
+3. Put a defect on hold. A QA reviewer can authorize resuming at the same station or returning to an earlier stage.
+4. At packaging, confirm the kit allocation and generate the UDI. Search the order ID in **Stock Movement Ledger** to see its consumption by lot.
 
-1. Select **New Manufacturing Order**, supply the case reference and delivery details, and review the feasibility estimate.
-2. Open the order from the pipeline or directory. Select your operator in the sidebar, choose an available station, and start work.
-3. Enter actual quantities, verify the step and its material lot when present, then advance or dispatch.
-4. If a defect needs review, place the order on hold. A quality operator can resume work or send the order to an earlier step with rework instructions.
-5. In **Resource & Inventory**, receive new stock or adjust an existing lot count. Search the movement ledger or open the order drawer to inspect traceability.
+## Software and AI usage
 
-## 5. Software and AI usage
-
-The prototype provides the manufacturing workflow, its inventory and traceability views, an idempotent demo seed, and PostgreSQL tests for reservation, contention, reconciliation, rework, and dispatch. OpenAI Codex implemented the application from the assignment specification and checked its behavior. The Figma Rust MCP supplied the design frames and original shared interface icons.
+The prototype links a delivery record to its manufacturing attempts and individual material lots. OpenAI Codex assisted with implementation, review and testing. During browser review, Codex reproduced a dispatch with zero packaging kits. The revised completion rule has a regression test that checks order state, reservations and ledger entries after rejection. A Playwright journey exercises intake through dispatch. The Figma Rust MCP supplied the visual references and shared icons.
