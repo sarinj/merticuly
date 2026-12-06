@@ -1,49 +1,80 @@
 import { useState } from 'react';
-import type { SortingState } from '@tanstack/react-table';
-import type { Filters } from '@/services/shared/interface';
+import type { OnChangeFn, SortingState } from '@tanstack/react-table';
+import useDebounceCallback from '@/hooks/useDebounceCallback';
 import { useOrdersQuery } from '@/services/order/query/useOrdersQuery';
+
+interface OrdersDirectoryFilters {
+  search: string;
+  status: string;
+  step: string;
+  implant: string;
+  sorting: SortingState;
+  page: number;
+}
 
 export function useOrdersDirectory(initialSearch: string) {
   const [search, setSearch] = useState(initialSearch);
-  const [status, setStatus] = useState('');
-  const [step, setStep] = useState('');
-  const [implant, setImplant] = useState('');
-  const [sorting, setSorting] = useState<SortingState>([]);
-  const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState<OrdersDirectoryFilters>({
+    search: initialSearch.trim(),
+    status: '',
+    step: '',
+    implant: '',
+    sorting: [],
+    page: 1,
+  });
+  const {
+    search: searchFilter,
+    status,
+    step,
+    implant,
+    sorting,
+    page,
+  } = filters;
   const sorted = sorting[0];
-  const filters: Filters = {
-    ...(search.trim() ? { search: search.trim() } : {}),
+  const query = useOrdersQuery({
+    ...(searchFilter ? { search: searchFilter } : {}),
     ...(status ? { status } : {}),
     ...(step ? { step } : {}),
     ...(implant ? { implant_category: implant } : {}),
     ...(sorted ? { ordering: `${sorted.desc ? '-' : ''}${sorted.id}` } : {}),
     ...(page > 1 ? { page } : {}),
-  };
-  const query = useOrdersQuery(filters);
+  });
 
-  const updateSorting: typeof setSorting = (next) => {
-    setSorting(next);
-    setPage(1);
+  function updateFilters(changes: Partial<typeof filters>) {
+    setFilters((current) => ({ ...current, ...changes, page: 1 }));
+  }
+
+  const applySearch = useDebounceCallback((value: string) => {
+    updateFilters({ search: value.trim() });
+  }, 300);
+
+  const updateSorting: OnChangeFn<SortingState> = (next) => {
+    setFilters((current) => ({
+      ...current,
+      sorting: typeof next === 'function' ? next(current.sorting) : next,
+      page: 1,
+    }));
   };
+
+  function setPage(page: number) {
+    setFilters((current) => ({ ...current, page }));
+  }
 
   function changeSearch(value: string) {
     setSearch(value);
-    setPage(1);
+    applySearch(value);
   }
 
   function changeStatus(value: string) {
-    setStatus(value);
-    setPage(1);
+    updateFilters({ status: value });
   }
 
   function changeStep(value: string) {
-    setStep(value === 'all' ? '' : value);
-    setPage(1);
+    updateFilters({ step: value === 'all' ? '' : value });
   }
 
   function changeImplant(value: string) {
-    setImplant(value === 'all' ? '' : value);
-    setPage(1);
+    updateFilters({ implant: value === 'all' ? '' : value });
   }
 
   return {

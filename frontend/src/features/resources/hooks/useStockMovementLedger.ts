@@ -1,33 +1,46 @@
 import { useState } from 'react';
-import type { Filters } from '@/services/shared/interface';
+import useDebounceCallback from '@/hooks/useDebounceCallback';
 import { useResourceLedgerQuery } from '@/services/resource/query/useResourceLedgerQuery';
 
 export function useStockMovementLedger() {
   const [search, setSearch] = useState('');
-  const [resource, setResource] = useState('');
-  const [activity, setActivity] = useState('');
-  const [page, setPage] = useState(1);
-  const filters: Filters = {
-    ...(search.trim() ? { search: search.trim() } : {}),
+  const [filters, setFilters] = useState({
+    search: '',
+    resource: '',
+    activity: '',
+    page: 1,
+  });
+  const { search: searchFilter, resource, activity, page } = filters;
+  const query = useResourceLedgerQuery({
+    ...(searchFilter ? { search: searchFilter } : {}),
     ...(resource ? { resource } : {}),
     ...(activity ? { activity } : {}),
     ...(page > 1 ? { page } : {}),
-  };
-  const query = useResourceLedgerQuery(filters);
+  });
+
+  function updateFilters(changes: Partial<typeof filters>) {
+    setFilters((current) => ({ ...current, ...changes, page: 1 }));
+  }
+
+  const applySearch = useDebounceCallback((value: string) => {
+    updateFilters({ search: value.trim() });
+  }, 300);
+
+  function setPage(page: number) {
+    setFilters((current) => ({ ...current, page }));
+  }
 
   function changeSearch(value: string) {
     setSearch(value);
-    setPage(1);
+    applySearch(value);
   }
 
   function changeResource(value: string) {
-    setResource(value === 'all' ? '' : value);
-    setPage(1);
+    updateFilters({ resource: value === 'all' ? '' : value });
   }
 
   function changeActivity(value: string) {
-    setActivity(value === 'all' ? '' : value);
-    setPage(1);
+    updateFilters({ activity: value === 'all' ? '' : value });
   }
 
   return {
