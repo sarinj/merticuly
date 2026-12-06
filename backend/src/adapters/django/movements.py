@@ -1,10 +1,8 @@
 from django.db.models import Case, Count, Exists, F, OuterRef, Q, Subquery, TextField, Value, When
 from django.db.models.functions import Cast, Coalesce, Concat
 
-from .models import AdjustmentReason, MaterialConsumptionLog, MaterialLot, ResourceReplenishmentLog, StockAdjustment
-
-
-ACTIVITIES = ("CONSUMPTION", "REPLENISHMENT", "ADJUSTMENT")
+from ...domain.inventory import MOVEMENT_KINDS
+from ...models import AdjustmentReason, MaterialConsumptionLog, MaterialLot, ResourceReplenishmentLog, StockAdjustment
 
 
 def annotated_consumptions():
@@ -46,7 +44,7 @@ def stock_movements(filters):
         change=F("new_unreserved") - F("previous_unreserved"), ledger_note=F("note"), operator_name=F("operator__name"),
         split_count=Value(1), split_index=Value(1), lot_closed=Value(False),
     )
-    querysets = dict(zip(ACTIVITIES, (consumption, replenishment, adjustment), strict=True))
+    querysets = dict(zip(MOVEMENT_KINDS, (consumption, replenishment, adjustment), strict=True))
     selected = filters.get("activity")
     columns = (
         "id", "kind", "logged_at", "order_code", "reference", "activity_label", "material_name",

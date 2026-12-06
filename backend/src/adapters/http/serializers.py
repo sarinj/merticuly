@@ -2,7 +2,7 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from .models import AdjustmentReason, Implant, Priority, ResourceCode
+from ...models import AdjustmentReason, Implant, Priority, ResourceCode
 
 
 class CreateOrderSerializer(serializers.Serializer):

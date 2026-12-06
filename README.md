@@ -61,11 +61,17 @@ Next.js Server Components fetch initial data with native `fetch` and hydrate a r
 
 The four pools hold titanium powder, PEEK filament, autoclave sterile packs, and sterile UDI kits. The material breakdown expands each pool into its individual lots. Each lot has its own consumed, reserved, and available quantities.
 
-Django REST Framework validates requests. Django ORM transactions lock the order, relevant step and station, and resource and lot rows before making state changes. The step reserves the oldest available lots first. Completion records a separate ledger entry for every lot used and releases any unused reservation. PostgreSQL constraints enforce pool balances, unique attempts, and station occupancy. The API appends consumption and audit records as part of the same transactions. Rework releases the held step's reservation while retaining all posted consumption.
+The backend separates business rules from Django and DRF. Within `backend/src/`, `domain/` owns stock and order rules, `application/` runs write workflows through transaction interfaces, and `adapters/` handles HTTP, OpenAPI, and PostgreSQL. `bootstrap.py` connects the application to Django. The demo seed calls the same write workflows as the API. Read adapters handle filtering, pagination, and aggregation directly in PostgreSQL.
+
+The `src.models` package groups Django models into production, orders, inventory, and operators. Django registers the app under the `manufacturing` label for compatibility with the existing tables and migrations.
+
+The Django write adapters acquire locks on the order, current step, and execution before station and inventory locks. Inventory operations acquire the pool lock before its lot locks. Starting a step reserves the oldest available lots. Completion writes per-lot deductions, execution and order state, and audit events in one transaction. Rework releases the held step's reservation and retains posted consumption.
 
 This is an assignment prototype for anonymized, synthetic data. The sidebar starts with the seeded demo operator, Somchai Charoen. Switching operator applies to subsequent actions in the current browser tab. The API records the selected user on audit and stock movements. Authentication and role-based authorization are outside the prototype scope.
 
 ## Verify
+
+Backend tests live in `backend/test/` and mirror the source layout. For example, the inventory domain tests for `src/domain/inventory.py` are in `test/domain/test_inventory.py`.
 
 ```sh
 cd backend

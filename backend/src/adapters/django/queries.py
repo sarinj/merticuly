@@ -1,13 +1,20 @@
 from collections import defaultdict
 from decimal import Decimal
 
-from django.db.models import Prefetch, Sum
+from django.core.paginator import Paginator
+from django.db.models import Count, Exists, F, OuterRef, Prefetch, Q, Sum, TextField
+from django.db.models.functions import Cast
 from django.utils import timezone
 
-from .models import (
+from ...models import (
     Event, ExecutionStatus, ManufacturingOrder, OCCUPIED, OrderStepExecution,
     Priority, MaterialConsumptionLog, MaterialLot, Resource, Status, StepMaterialRequirement, WorkingStep,
 )
+
+
+from ...domain.orders import is_overdue, step_is_bottleneck
+from . import movements
+from .records import get_row
 
 
 def order_queryset(history=False):
@@ -94,20 +101,9 @@ def order_data(order, *, recipes=None, pools=None):
         "priority": order.priority, "status": order.status, "current_step": step_data(order.current_step),
         "target_delivery_date": order.target_delivery_date, "udi_code": order.udi_code,
         "active_material_lot": order.active_material_lot, "created_at": order.created_at, "completed_at": order.completed_at,
-        "overdue": order.status != Status.DISPATCHED and order.target_delivery_date < timezone.localdate(),
+        "overdue": is_overdue(order.status, order.target_delivery_date, timezone.localdate()),
         "current_execution": details,
     }
-
-
-def step_is_bottleneck(step, queued, occupied, station_codes, held, down):
-    if not queued:
-        return False
-    if any(need["deficit"] > 0 for order in queued for need in order["current_execution"]["requirements"]):
-        return True
-    if station_codes and station_codes <= (held | down):
-        return True
-    full = len(occupied) >= step.max_concurrent_capacity or (bool(station_codes) and station_codes <= occupied)
-    return full and any(order["priority"] == Priority.URGENT or order["overdue"] for order in queued)
 
 
 def floor_data():
@@ -136,7 +132,13 @@ def floor_data():
             "down_stations": sorted(down),
             "active_orders": active, "queued_orders": queued, "active_count": len(cards),
             "hold_count": len(held),
-            "is_bottleneck": step_is_bottleneck(step, queued, occupied_codes, {station.code for station in stations}, held, down),
+            "is_bottleneck": step_is_bottleneck(
+                has_queue=bool(queued),
+                has_deficit=any(need["deficit"] > 0 for order in queued for need in order["current_execution"]["requirements"]),
+                has_priority_queue=any(order["priority"] == Priority.URGENT or order["overdue"] for order in queued),
+                capacity=step.max_concurrent_capacity, occupied=occupied_codes,
+                station_codes={station.code for station in stations}, held=held, down=down,
+            ),
         })
     return columns, [pool_data(pool) for pool in pools.values()]
 
@@ -213,7 +215,8 @@ def order_audit_data(order, pools):
     return events
 
 
-def order_detail(order):
+def order_detail(order_code: str):
+    order = get_row(order_queryset(history=True), order_code=order_code)
     steps = steps_with_stations()
     pools = {pool.code: pool for pool in Resource.objects.all()}
     payload = order_data(order, recipes=recipes_by_step(), pools=pools)
@@ -310,3 +313,64 @@ def ledger_data(log):
         "operator_name": log.operator.name if log.operator else log.operator_code_snapshot,
         "split_index": log.split_index, "split_count": log.split_count, "lot_closed": log.lot_closed,
     }
+
+
+def paginate(queryset, page_number, page_size, transform):
+    paginator = Paginator(queryset, page_size)
+    page = paginator.get_page(page_number)
+    return {"count": paginator.count, "page": page.number, "page_size": paginator.per_page,
+            "page_count": paginator.num_pages, "results": [transform(row) for row in page]}
+
+
+def orders_page(
+    *, page: int, page_size: int, search: str = "", step: int | None = None,
+    status: str | None = None, implant_category: str | None = None,
+    priority: str | None = None, ordering: str | None = None,
+):
+    queryset = order_queryset()
+    if step is not None:
+        queryset = queryset.filter(current_step__sequence_number=step)
+    if implant_category:
+        queryset = queryset.filter(implant_category=implant_category)
+    if priority:
+        queryset = queryset.filter(priority=priority)
+    if search:
+        historical = MaterialConsumptionLog.objects.filter(order_id=OuterRef("pk"), lot_number_snapshot__icontains=search)
+        reserved = OrderStepExecution.objects.filter(order_id=OuterRef("pk"), status__in=OCCUPIED).annotate(
+            lots_text=Cast("reserved_lots", TextField()),
+        ).filter(lots_text__icontains=search)
+        queryset = queryset.filter(Q(order_code__icontains=search) | Q(case_reference__icontains=search) |
+                                   Q(active_material_lot__icontains=search) | Q(udi_code__icontains=search) |
+                                   Q(Exists(historical)) | Q(Exists(reserved)))
+    counts = {row["status"]: row["total"] for row in queryset.order_by().values("status").annotate(total=Count("pk"))}
+    if status:
+        queryset = queryset.filter(status=status)
+    default = ("current_step__sequence_number", F("completed_at").desc(nulls_first=True), "id")
+    ordering = (ordering, "id") if ordering else default
+    recipes = recipes_by_step()
+    pools = {pool.code: pool for pool in Resource.objects.all()}
+    return {
+        **paginate(queryset.order_by(*ordering), page, page_size, lambda order: order_data(order, recipes=recipes, pools=pools)),
+        "facets": {"all": sum(counts.values()), "in_progress": counts.get(Status.IN_PROGRESS, 0),
+                   "hold": counts.get(Status.ON_HOLD, 0), "queued": counts.get(Status.QUEUED, 0),
+                   "dispatched": counts.get(Status.DISPATCHED, 0)},
+    }
+
+
+def ledger_page(
+    *, page: int, page_size: int, search: str = "", step: int | None = None, resource: str | None = None,
+):
+    queryset = movements.annotated_consumptions().select_related("order", "step", "resource", "operator")
+    if step is not None:
+        queryset = queryset.filter(step__sequence_number=step)
+    if resource:
+        queryset = queryset.filter(resource__code=resource)
+    if search:
+        queryset = queryset.filter(Q(order__order_code__icontains=search) | Q(lot_number_snapshot__icontains=search) |
+                                   Q(operator__name__icontains=search) | Q(operator_code_snapshot__icontains=search) | Q(station_code__icontains=search) |
+                                   Q(resource__name__icontains=search))
+    return paginate(queryset.order_by("-logged_at", "-pk"), page, page_size, ledger_data)
+
+
+def movements_page(*, page: int, page_size: int, **filters):
+    return paginate(movements.stock_movements(filters), page, page_size, dict)

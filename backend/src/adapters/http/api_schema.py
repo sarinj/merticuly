@@ -1,8 +1,8 @@
 from drf_spectacular.utils import OpenApiExample, OpenApiParameter
 from rest_framework import serializers as fields
 
-from .models import Event, ExecutionStatus, Implant, Priority, ResourceCategory, ResourceCode, Status
-from .movements import ACTIVITIES
+from ...models import Event, ExecutionStatus, Implant, Priority, ResourceCategory, ResourceCode, Status
+from ...domain.inventory import MOVEMENT_KINDS
 
 
 ORDER_CODE = OpenApiParameter(
@@ -275,7 +275,7 @@ class LedgerPage(Page):
 
 class StockMovement(fields.Serializer):
     id = fields.IntegerField()
-    kind = fields.ChoiceField(choices=ACTIVITIES)
+    kind = fields.ChoiceField(choices=MOVEMENT_KINDS)
     logged_at = fields.DateTimeField()
     order_code = fields.CharField()
     reference = fields.CharField()

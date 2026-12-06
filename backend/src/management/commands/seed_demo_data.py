@@ -5,8 +5,11 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from manufacturing import services
-from manufacturing.models import (
+from src.adapters.django.operators import as_actor
+from src.application.ports import Intake
+from src.bootstrap import inventory, orders
+from src.domain.inventory import Consumption
+from src.models import (
     AdjustmentReason, Implant, ManufacturingOrder, MaterialLot, Priority, Resource, User, ResourceCategory, ResourceCode,
     Station, Status, StepMaterialRequirement, WorkingStep,
 )
@@ -72,13 +75,14 @@ class Command(BaseCommand):
             "OP-ST-02": ("Supaporn Chai", "Sterilization Technician"),
             "OP-PKG-02": ("Pimchanok Lee", "Packaging Technician"),
         }
-        users = {}
+        actors = {}
         for code in dict.fromkeys((*OPERATORS, *profiles)):
             name, role = profiles.get(code, (code, ""))
-            users[code], _ = User.objects.get_or_create(
+            user, _ = User.objects.get_or_create(
                 operator_code=code,
                 defaults={"name": name, "role": role, "is_active": code in ("OP-AM-12", "OP-AM-08")},
             )
+            actors[code] = as_actor(user)
         steps = {}
         for index, (code, name, short, stations) in enumerate(STEPS, 1):
             step, _ = WorkingStep.objects.get_or_create(sequence_number=index, defaults={
@@ -107,8 +111,8 @@ class Command(BaseCommand):
         for pool in pools.values():
             MaterialLot.objects.create(resource=pool, lot_number=pool.active_lot_number,
                                        total_stock=pool.total_stock, received_at=received)
-        services.replenish_stock(
-            ResourceCode.TI_POWDER, Decimal("182.5"), TI_LOT, users["OP-AM-12"],
+        inventory.replenish_stock(
+            ResourceCode.TI_POWDER, Decimal("182.5"), TI_LOT, actors["OP-AM-12"],
             "Incoming EOS Ti-6Al-4V batch", at=received + timedelta(days=1),
         )
         matrix = recipes()
@@ -126,12 +130,13 @@ class Command(BaseCommand):
             checkpoint = now + timedelta(days=due, minutes=-60) if dispatched else now - timedelta(minutes=elapsed)
             first_start = checkpoint - timedelta(hours=(sequence - 1) * 7)
             created = first_start - timedelta(hours=2) if sequence > 1 or status != Status.QUEUED else checkpoint
-            order = services.create_order(
-                order_code=f"ORD-2026-{number:03}", at=created, case_reference=f"CASE-TH-{4000 + number}",
+            intake = Intake(
+                case_reference=f"CASE-TH-{4000 + number}",
                 hospital_code={73: "BH-NEURO-02", 72: "BH-MAX-01"}.get(number, "BH-NEURO-04"),
                 implant_category=implant, priority=Priority.URGENT if number in (84, 85, 83) else Priority.STANDARD,
                 target_delivery_date=today + timedelta(days=due),
             )
+            order = orders.create_order(intake, order_code=f"ORD-2026-{number:03}", at=created)
             last_completed = sequence if dispatched else sequence - 1
             for index in range(1, last_completed + 1):
                 start = first_start + timedelta(hours=(index - 1) * 7)
@@ -143,20 +148,20 @@ class Command(BaseCommand):
                 operator_code = OPERATORS[index - 1]
                 if index == 2:
                     operator_code = "OP-AM-08" if implant == Implant.CRANIAL_PEEK else "OP-AM-09"
-                operator = users[operator_code]
-                services.start_step(order.order_code, steps[index].station_codes[0], operator, at=start)
+                operator = actors[operator_code]
+                orders.start_step(order.order_code, steps[index].station_codes[0], operator, at=start)
                 recipe = matrix[implant].get(index)
-                actual = [{"resource_code": recipe[0], "actual_quantity": recipe[1]}] if recipe else []
-                services.complete_step(order.order_code, actual, operator, True, at=finish)
+                actual = (Consumption(*recipe),) if recipe else ()
+                orders.complete_step(order.order_code, actual, operator, True, at=finish)
             if status in (Status.IN_PROGRESS, Status.ON_HOLD):
                 active.append((order.order_code, sequence, slot, checkpoint, status))
 
         for code, sequence, slot, started, status in active:
-            services.start_step(code, steps[sequence].station_codes[slot], users[OPERATORS[sequence - 1]], at=started)
+            orders.start_step(code, steps[sequence].station_codes[slot], actors[OPERATORS[sequence - 1]], at=started)
             if status == Status.ON_HOLD:
-                services.hold_order(code, "CMM +0.04mm variance", users["OP-QC-03"], at=started + timedelta(hours=1))
-        services.adjust_stock(
+                orders.hold_order(code, "CMM +0.04mm variance", actors["OP-QC-03"], at=started + timedelta(hours=1))
+        inventory.adjust_stock(
             ResourceCode.TI_POWDER, TI_LOT, Decimal("47.5"), Decimal("45"), AdjustmentReason.CYCLE_COUNT,
-            users["OP-AM-12"], "Sieve residue loss after the cycle count",
+            actors["OP-AM-12"], "Sieve residue loss after the cycle count",
         )
         self.stdout.write(self.style.SUCCESS("Replayed twelve demo orders with reconciled physical stock."))

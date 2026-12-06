@@ -8,7 +8,7 @@ ALLOWED_HOSTS = os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,backend")
 ROOT_URLCONF = "config.urls"
 INSTALLED_APPS = [
     "django.contrib.contenttypes", "django.contrib.staticfiles", "corsheaders",
-    "rest_framework", "drf_spectacular", "drf_spectacular_sidecar", "manufacturing",
+    "rest_framework", "drf_spectacular", "drf_spectacular_sidecar", "src.apps.MesConfig",
 ]
 TEMPLATES = [{"BACKEND": "django.template.backends.django.DjangoTemplates", "APP_DIRS": True}]
 STATIC_URL = "/static/"
@@ -26,7 +26,7 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_AUTHENTICATION_CLASSES": [],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
-    "EXCEPTION_HANDLER": "config.errors.exception_handler",
+    "EXCEPTION_HANDLER": "src.adapters.http.errors.exception_handler",
 }
 SPECTACULAR_SETTINGS = {
     "TITLE": "Meticuly MES API",
@@ -36,9 +36,9 @@ SPECTACULAR_SETTINGS = {
     "SWAGGER_UI_DIST": "SIDECAR",
     "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
     "ENUM_NAME_OVERRIDES": {
-        "OrderStatus": "manufacturing.models.Status.values",
-        "ExecutionStatus": "manufacturing.models.ExecutionStatus.values",
-        "MaterialCode": "manufacturing.models.ResourceCode.values",
+        "OrderStatus": "src.models.Status.values",
+        "ExecutionStatus": "src.models.ExecutionStatus.values",
+        "MaterialCode": "src.models.ResourceCode.values",
     },
 }
 CORS_ALLOWED_ORIGINS = os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
