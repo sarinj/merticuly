@@ -7,7 +7,9 @@ import {
   completeStep,
   holdOrder,
   resolveHold,
+  type Resolution,
 } from '../orderApi';
+import type { SignoffCredentials } from '../../shared/axiosClient';
 import { mutationRefreshCallbacks } from '../../shared/mutationRefreshCallbacks';
 
 export function useCreateOrderMutation() {
@@ -42,10 +44,14 @@ export function useHoldOrderMutation(code: string) {
   });
 }
 
-export function useResolveHoldMutation(code: string) {
+export function useResolveHoldMutation(
+  code: string,
+  credentials: () => SignoffCredentials
+) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: resolveHold.bind(null, code),
+    mutationFn: (input: Resolution) => resolveHold(code, input, credentials()),
+    networkMode: 'always',
     ...mutationRefreshCallbacks(queryClient),
   });
 }

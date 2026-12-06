@@ -1,19 +1,39 @@
 import { z } from 'zod';
 import { resourceCodes } from '@/services/resource/interface';
-import { quantity } from '@/features/resources/components/quantitySchema';
+import {
+  quantity,
+  validLotQuantity,
+} from '@/features/resources/components/quantitySchema';
 
 export const startStepSchema = z.object({
   station_code: z.string().min(1, 'Select an available station'),
 });
+const lotConsumption = z
+  .object({
+    resource_code: z.enum(resourceCodes),
+    lot_number: z.string().min(1, 'Select a material lot').max(64),
+    actual_quantity: quantity,
+  })
+  .refine((row) => validLotQuantity(row.resource_code, row.actual_quantity), {
+    path: ['actual_quantity'],
+    message: 'Enter a whole number of units',
+  });
+
 export const completeStepSchema = z.object({
-  consumptions: z.array(
-    z.object({
-      resource_code: z.enum(resourceCodes),
-      lot_number: z.string().min(1, 'Select a material lot').max(64),
-      actual_quantity: quantity,
-    })
-  ),
+  consumptions: z.array(lotConsumption),
 });
+
+export const dispatchSchema = completeStepSchema.refine(
+  ({ consumptions }) =>
+    consumptions.some(
+      (row) => row.resource_code === 'UDI_KIT' && row.actual_quantity >= 1
+    ),
+  {
+    path: ['consumptions', 'root'],
+    message: 'Dispatch requires at least one whole UDI kit.',
+  }
+);
+
 export const holdOrderSchema = z.object({
   hold_reason: z
     .string()

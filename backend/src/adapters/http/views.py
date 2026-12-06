@@ -1,10 +1,14 @@
 from dataclasses import asdict
 
 from drf_spectacular.utils import OpenApiExample, extend_schema
+from rest_framework.authentication import BasicAuthentication
+from rest_framework.parsers import JSONParser
+from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from ...application.ports import Intake
+from ..django.operators import as_actor
 from ...bootstrap import inventory, operator_directory, orders, queries, resolve_actor
 from ...domain.errors import InvalidFields
 from ...domain.inventory import Consumption
@@ -105,11 +109,29 @@ class HoldOrderView(OrderActionView):
     service = staticmethod(orders.hold_order)
 
 
-@extend_schema(summary="Resume an order or return it to rework",
-               description="For REWORK, supply target_step_sequence and rework_note.")
-class ResolveHoldView(OrderActionView):
-    serializer_class = serializers.ResolveHoldSerializer
-    service = staticmethod(orders.resolve_hold)
+class CanReleaseQualityHold(BasePermission):
+    message = "An active quality reviewer with hold release permission must sign off."
+
+    def has_permission(self, request, view):
+        operator = getattr(request.user, "manufacturing_operator", None)
+        return bool(operator and operator.is_active and request.user.has_perm("manufacturing.release_quality_hold"))
+
+
+class ResolveHoldView(APIView):
+    authentication_classes = [BasicAuthentication]
+    permission_classes = [IsAuthenticated, CanReleaseQualityHold]
+    parser_classes = [JSONParser]
+
+    @extend_schema(tags=["Order actions"], summary="Resume an order or return it to rework",
+                   description="Sign with QA credentials. For REWORK, supply target_step_sequence and rework_note.",
+                   parameters=[api_schema.ORDER_CODE], request=serializers.ResolveHoldSerializer, responses={
+                       200: api_schema.OrderDetail, 400: api_schema.ErrorResponse, 401: api_schema.ErrorResponse,
+                       403: api_schema.ErrorResponse, 404: api_schema.ErrorResponse, 409: api_schema.ErrorResponse,
+                   })
+    def post(self, request, order_code):
+        decision = validate(serializers.ResolveHoldSerializer, request.data)
+        orders.resolve_hold(order_code, operator=as_actor(request.user.manufacturing_operator), **decision)
+        return Response(queries.order_detail(order_code))
 
 
 class AnalyticsView(APIView):

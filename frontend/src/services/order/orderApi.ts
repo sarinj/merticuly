@@ -6,7 +6,11 @@ import type {
   startStepSchema,
 } from '@/features/orders/components/stepActionSchemas';
 import type { createOrderSchema } from '@/features/orders/components/createOrderSchema';
-import { postAsOperator } from '../shared/axiosClient';
+import {
+  postAsOperator,
+  postWithCredentials,
+  type SignoffCredentials,
+} from '../shared/axiosClient';
 import type { ApiGet, Filters } from '../shared/interface';
 import type { OrderDetail, OrdersPage } from './interface';
 
@@ -19,12 +23,14 @@ export const getOrderDetail = (
   signal: AbortSignal
 ) => get<OrderDetail>(`orders/${code}/`, { signal });
 
-type Resolution =
+export type Resolution =
   | { action: 'RESUME' }
   | (z.output<ReturnType<typeof reworkOrderSchema>> & { action: 'REWORK' });
 
-export const createOrder = (input: z.output<typeof createOrderSchema>) =>
-  postAsOperator('orders/', input);
+export async function createOrder(input: z.output<typeof createOrderSchema>) {
+  const { data } = await postAsOperator<OrderDetail>('orders/', input);
+  return data;
+}
 
 export const startStep = (
   code: string,
@@ -41,5 +47,13 @@ export const holdOrder = (
   input: z.output<typeof holdOrderSchema>
 ) => postAsOperator(`orders/${code}/hold/`, input);
 
-export const resolveHold = (code: string, input: Resolution) =>
-  postAsOperator(`orders/${code}/resolve-hold/`, input);
+export const resolveHold = (
+  code: string,
+  input: Resolution,
+  credentials: SignoffCredentials
+) =>
+  postWithCredentials<OrderDetail>(
+    `orders/${code}/resolve-hold/`,
+    input,
+    credentials
+  );

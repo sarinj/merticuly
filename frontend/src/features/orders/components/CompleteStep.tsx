@@ -9,7 +9,11 @@ import {
   useCompleteStepMutation,
   useHoldOrderMutation,
 } from '@/services/order/query/orderMutation';
-import { completeStepSchema, holdOrderSchema } from './stepActionSchemas';
+import {
+  completeStepSchema,
+  dispatchSchema,
+  holdOrderSchema,
+} from './stepActionSchemas';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SelectControl } from '@/components/ui/select';
@@ -66,18 +70,15 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
   const [hold, setHold] = useState(false);
   const sequence = order.current_step.sequence_number;
   const final = sequence === 5;
+  const schema = final ? dispatchSchema : completeStepSchema;
   const mutation = useCompleteStepMutation(order.order_code);
   const {
     register,
     handleSubmit,
     control,
     formState: { errors },
-  } = useForm<
-    z.input<typeof completeStepSchema>,
-    unknown,
-    z.infer<typeof completeStepSchema>
-  >({
-    resolver: zodResolver(completeStepSchema),
+  } = useForm<z.input<typeof schema>, unknown, z.infer<typeof schema>>({
+    resolver: zodResolver(schema),
     defaultValues: {
       consumptions: requirements.flatMap((row) =>
         Object.entries(row.reserved_lots).map(([lot, quantity]) => ({
@@ -257,7 +258,7 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
                           aria-label={`Quantity for lot ${position + 1} (${material.unit})`}
                           type="number"
                           min="0"
-                          step="0.01"
+                          step={material.unit === 'units' ? 1 : 0.01}
                           {...register(`consumptions.${index}.actual_quantity`)}
                         />
                         <small aria-hidden="true">{material.unit}</small>
@@ -296,6 +297,11 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
             </fieldset>
           );
         })}
+        {errors.consumptions?.root?.message && (
+          <p role="alert" className="text-danger">
+            {errors.consumptions.root.message}
+          </p>
+        )}
         <FormError error={mutation.error} />
         <Button
           type="submit"

@@ -31,6 +31,20 @@ export async function browserGet<T>(path: string, options?: RequestOptions) {
   return data;
 }
 
+export interface SignoffCredentials {
+  username: string;
+  password: string;
+}
+
+export async function postWithCredentials<T>(
+  path: string,
+  input: unknown,
+  auth: SignoffCredentials
+) {
+  const { data } = await axiosClient.post<T>(path, input, { auth });
+  return data;
+}
+
 function operatorHeaders() {
   const operator = readOperator();
   return operator ? { 'X-Operator-Id': operator } : undefined;

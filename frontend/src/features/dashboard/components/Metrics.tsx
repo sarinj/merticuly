@@ -30,8 +30,8 @@ export function Metrics({ data }: MetricsProps) {
     )
     .join(' · ');
   const largestStage = Math.max(...data.stage_counts, 1);
-  const verified = data.dispatched_count
-    ? Math.round((data.udi_verified_count / data.dispatched_count) * 100)
+  const generated = data.dispatched_count
+    ? Math.round((data.udi_generated_count / data.dispatched_count) * 100)
     : 0;
   return (
     <section
@@ -124,7 +124,7 @@ export function Metrics({ data }: MetricsProps) {
         </div>
         <div className="flex items-baseline justify-between gap-1.5 [&_small]:text-right [&_small]:font-[650]">
           <strong>{data.dispatched_count}</strong>
-          <Badge tone="green">{verified}% UDI Verified</Badge>
+          <Badge tone="green">{generated}% UDI Generated</Badge>
         </div>
       </article>
     </section>

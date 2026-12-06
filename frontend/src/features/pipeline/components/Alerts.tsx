@@ -119,7 +119,7 @@ export function Alerts({ data }: AlertsProps) {
                 {row.order_code})
               </strong>
               <small className="font-mono">
-                {amount(row.unreserved_available, row.unit)} Avail vs{' '}
+                {amount(row.allocatable_unreserved, row.unit)} Avail vs{' '}
                 {amount(row.baseline_quantity, row.unit)} Req
                 {row.active_lot_number && ` · ${row.active_lot_number}`}
               </small>

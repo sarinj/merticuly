@@ -1,4 +1,4 @@
-from drf_spectacular.utils import OpenApiExample, OpenApiParameter
+from drf_spectacular.utils import OpenApiExample, OpenApiParameter, extend_schema_serializer
 from rest_framework import serializers as fields
 
 from ...models import Event, ExecutionStatus, Implant, Priority, ResourceCategory, ResourceCode, Status
@@ -63,6 +63,7 @@ class LotOption(fields.Serializer):
 
 
 class Requirement(fields.Serializer):
+    allocatable_unreserved = fields.FloatField()
     resource_code = fields.ChoiceField(choices=ResourceCode)
     name = fields.CharField()
     unit = fields.ChoiceField(choices=("g", "units"))
@@ -184,6 +185,7 @@ class ReservationSummary(fields.Serializer):
     unreserved_available = fields.FloatField()
 
 
+@extend_schema_serializer(deprecate_fields=("udi_verified_count",))
 class Dashboard(fields.Serializer):
     active_count = fields.IntegerField()
     on_schedule_count = fields.IntegerField()
@@ -191,7 +193,8 @@ class Dashboard(fields.Serializer):
     stage_counts = fields.ListField(child=fields.IntegerField())
     active_reservations_summary = ReservationSummary(many=True)
     dispatched_count = fields.IntegerField()
-    udi_verified_count = fields.IntegerField()
+    udi_generated_count = fields.IntegerField()
+    udi_verified_count = fields.IntegerField(help_text="Legacy v1 alias for udi_generated_count.")
     steps = FloorStep(many=True)
     active_orders = Order(many=True)
     resource_pools = Pool(many=True)
@@ -220,6 +223,7 @@ class InventoryLot(fields.Serializer):
 
 
 class InventoryPool(Pool):
+    allocatable_unreserved = fields.FloatField()
     steps = Step(many=True)
     reserved_count = fields.IntegerField()
     lots = InventoryLot(many=True)

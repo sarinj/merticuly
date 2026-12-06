@@ -1,6 +1,9 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
@@ -47,6 +50,11 @@ ORDERS = [
     (73, Implant.CRANIAL_PEEK, 5, Status.DISPATCHED, 0, 60, -2),
     (72, Implant.MANDIBULAR_TI, 5, Status.DISPATCHED, 0, 60, -3),
 ]
+# Other stations are occupied during these two historical bookings.
+HISTORY_STATIONS = {
+    (82, 1): "CAD-WS-02",
+    (76, 4): "Optical Scan #02",
+}
 OPERATORS = ("OP-ENG-04", "OP-AM-12", "OP-ST-02", "OP-QC-03", "OP-PKG-02")
 TI_LOT = "LOT-TI-26119A"
 
@@ -62,11 +70,25 @@ def recipes():
     }
 
 
+def seed_qa_reviewer():
+    if not settings.DEMO_QA_PASSWORD:
+        return
+    code = "OP-QA-01"
+    account, created = get_user_model().objects.get_or_create(username=code)
+    if created:
+        account.set_password(settings.DEMO_QA_PASSWORD)
+        account.save(update_fields=["password"])
+        permission = Permission.objects.get(content_type__app_label="manufacturing", codename="release_quality_hold")
+        account.user_permissions.add(permission)
+        User.objects.create(operator_code=code, name="Demo QA Reviewer", role="Quality Assurance", account=account)
+
+
 class Command(BaseCommand):
     help = "Install the twelve-order material-stock demo once, preserving subsequent activity."
 
     @transaction.atomic
     def handle(self, *args, **options):
+        seed_qa_reviewer()
         profiles = {
             "OP-AM-12": ("Somchai Charoen", "Lead AM Engineer"),
             "OP-AM-08": ("Anucha Prasert", "AM Engineer"),
@@ -149,7 +171,8 @@ class Command(BaseCommand):
                 if index == 2:
                     operator_code = "OP-AM-08" if implant == Implant.CRANIAL_PEEK else "OP-AM-09"
                 operator = actors[operator_code]
-                orders.start_step(order.order_code, steps[index].station_codes[0], operator, at=start)
+                station = HISTORY_STATIONS.get((number, index), steps[index].station_codes[0])
+                orders.start_step(order.order_code, station, operator, at=start)
                 recipe = matrix[implant].get(index)
                 actual = (Consumption(*recipe),) if recipe else ()
                 orders.complete_step(order.order_code, actual, operator, True, at=finish)

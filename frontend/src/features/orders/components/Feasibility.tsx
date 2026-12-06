@@ -33,7 +33,7 @@ export function Feasibility({ data, implant }: FeasibilityProps) {
     const pool = pools.get(row.resource_code);
     if (
       pool &&
-      total > Math.round(Number(pool.unreserved_available) * 100) &&
+      total > Math.round(Number(pool.allocatable_unreserved) * 100) &&
       !firstShortStep.has(row.resource_code)
     ) {
       firstShortStep.set(row.resource_code, row.step_sequence);
@@ -71,13 +71,13 @@ export function Feasibility({ data, implant }: FeasibilityProps) {
               0
             );
           const deficit =
-            (needed - Math.round(Number(pool.unreserved_available) * 100)) /
+            (needed - Math.round(Number(pool.allocatable_unreserved) * 100)) /
             100;
           return (
             <Badge tone="amber" key={code}>
               <TriangleAlert size={13} /> Low {materialShortNames[code]} Stock:{' '}
-              {amount(pool.unreserved_available, pool.unit)} Avail (Replenish +
-              {amount(deficit, pool.unit)} before Step {step})
+              {amount(pool.allocatable_unreserved, pool.unit)} Avail (Replenish
+              +{amount(deficit, pool.unit)} before Step {step})
             </Badge>
           );
         })}

@@ -18,6 +18,7 @@ export const implants = {
 export type Implant = keyof typeof implants;
 
 export interface Requirement {
+  allocatable_unreserved: Quantity;
   resource_code: ResourceCode;
   name: string;
   unit: Unit;

@@ -11,6 +11,10 @@ MAX_STOCK = Decimal("99999999.99")
 MOVEMENT_KINDS = ("CONSUMPTION", "REPLENISHMENT", "ADJUSTMENT")
 
 
+def allocatable_quantity(unit: str, balance: Decimal) -> Decimal:
+    return balance // 1 if unit == "units" else balance
+
+
 def available_stock(total_stock: Decimal, consumed_total: Decimal) -> Decimal:
     return total_stock - consumed_total
 
@@ -52,6 +56,10 @@ class Pool(Balance):
     def is_raw_material(self) -> bool:
         return self.category == "RAW_BIOMATERIAL"
 
+    def require_valid_unit(self, amount: Decimal, field: str) -> None:
+        if amount != allocatable_quantity(self.unit, amount):
+            raise InvalidFields({field: f"Enter a whole number of units for {self.name}."})
+
 
 @dataclass(frozen=True, slots=True)
 class Consumption:
@@ -71,6 +79,7 @@ def adjust_lot_count(pool: Pool, lot: Lot, expected: Decimal, counted: Decimal) 
         raise Conflict("The unreserved balance changed. Review the latest count before adjusting.", code="stale_stock")
     if lot.total_stock == lot.consumed_total:
         raise InvalidFields({"lot_number": "Choose an active lot."})
+    pool.require_valid_unit(counted, "new_unreserved")
     delta = counted - expected
     if counted < 0 or pool.total_stock + delta > MAX_STOCK:
         raise InvalidFields({"new_unreserved": "The count must be nonnegative and fit within the pool's capacity limit."})
@@ -81,6 +90,7 @@ def adjust_lot_count(pool: Pool, lot: Lot, expected: Decimal, counted: Decimal) 
 
 
 def receive_stock(pool: Pool, lot_number: str, quantity: Decimal) -> None:
+    pool.require_valid_unit(quantity, "quantity_added")
     if not 0 < quantity <= MAX_STOCK - pool.total_stock:
         raise InvalidFields({"quantity_added": "Quantity must be positive and fit within the pool's capacity limit."})
     pool.total_stock += quantity
@@ -88,21 +98,25 @@ def receive_stock(pool: Pool, lot_number: str, quantity: Decimal) -> None:
 
 
 def allocate_fifo(
-    lots: Sequence[Lot], quantity: Decimal, reserved: Mapping[str, Decimal] | None = None,
+    pool: Pool, lots: Sequence[Lot], quantity: Decimal, reserved: Mapping[str, Decimal] | None = None,
 ) -> tuple[dict[str, Decimal], Decimal]:
     allocation: dict[str, Decimal] = {}
     remaining = quantity
     # Legacy consumption takes this execution's reservations before unreserved stock.
-    if reserved:
+    booked = reserved or {}
+    if booked:
         for lot in lots:
-            amount = min(remaining, reserved.get(lot.lot_number, ZERO))
+            usable = booked.get(lot.lot_number, ZERO)
+            amount = min(remaining, allocatable_quantity(pool.unit, usable))
             if amount:
                 allocation[lot.lot_number] = amount
                 remaining -= amount
     for lot in lots:
         if not remaining:
             break
-        amount = min(remaining, lot.unreserved_available)
+        number = lot.lot_number
+        usable = lot.unreserved_available + booked.get(number, ZERO) - allocation.get(number, ZERO)
+        amount = min(remaining, allocatable_quantity(pool.unit, usable))
         if amount:
             allocation[lot.lot_number] = allocation.get(lot.lot_number, ZERO) + amount
             remaining -= amount
@@ -110,7 +124,8 @@ def allocate_fifo(
 
 
 def reserve_pool(pool: Pool, lots: Sequence[Lot], quantity: Decimal) -> dict[str, Decimal]:
-    allocation, deficit = allocate_fifo(lots, quantity)
+    pool.require_valid_unit(quantity, "baseline_quantity")
+    allocation, deficit = allocate_fifo(pool, lots, quantity)
     if deficit:
         raise Conflict(f"{pool.name} is short by {deficit:g} {pool.unit}.", code="stock_deficit")
     for lot in lots:
@@ -135,8 +150,10 @@ def group_consumption(
 def lot_deductions(
     pool: Pool, lots: Sequence[Lot], rows: Sequence[Consumption], reserved: Mapping[str, Decimal],
 ) -> dict[str, Decimal]:
+    for row in rows:
+        pool.require_valid_unit(row.actual_quantity, "consumptions")
     if len(rows) == 1 and rows[0].lot_number is None:
-        allocation, shortage = allocate_fifo(lots, rows[0].actual_quantity, reserved)
+        allocation, shortage = allocate_fifo(pool, lots, rows[0].actual_quantity, reserved)
         if shortage:
             raise Conflict(f"Insufficient unreserved stock for {pool.name} overage.", code="stock_deficit")
         return allocation
@@ -146,7 +163,7 @@ def lot_deductions(
         number = row.lot_number
         if number is None or number not in eligible or number in allocation:
             raise InvalidFields({"consumptions": "Select a distinct lot belonging to the material for each quantity."})
-        usable = eligible[number].unreserved_available + reserved.get(number, ZERO)
+        usable = allocatable_quantity(pool.unit, eligible[number].unreserved_available + reserved.get(number, ZERO))
         if row.actual_quantity > usable:
             raise Conflict(f"Lot {number} has only {usable:g} {pool.unit} available to this step.", code="stock_deficit")
         allocation[number] = row.actual_quantity

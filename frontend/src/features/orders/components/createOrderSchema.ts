@@ -5,7 +5,7 @@ export const createOrderSchema = z.object({
     .string()
     .regex(
       /^CASE-TH-\d{4}$/,
-      'Must match PDPA/HIPAA anonymized format CASE-TH-XXXX'
+      'Use CASE-TH- followed by four digits, for example CASE-TH-4092'
     ),
   hospital_code: z.string().trim().min(3).max(24),
   implant_category: z.enum([

@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from enum import StrEnum
 
 from .errors import Conflict, InvalidFields
@@ -47,9 +48,11 @@ def require_verification(verified: bool) -> None:
         raise InvalidFields({"qa_verified": "Step verification is required."})
 
 
-def completion_for(order_code: str, step: int) -> Completion:
+def completion_for(order_code: str, step: int, udi_kits_consumed: Decimal) -> Completion:
     if step < FINAL_STEP:
         return Completion(OrderStatus.QUEUED, step + 1, None)
+    if udi_kits_consumed < 1:
+        raise InvalidFields({"consumptions": "Dispatch requires at least one whole UDI kit."})
     _, year, number = order_code.split("-")
     return Completion(OrderStatus.DISPATCHED, None, f"UDI-{year}-{int(number):04}")
 

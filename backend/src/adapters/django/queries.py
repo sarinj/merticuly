@@ -2,8 +2,8 @@ from collections import defaultdict
 from decimal import Decimal
 
 from django.core.paginator import Paginator
-from django.db.models import Count, Exists, F, OuterRef, Prefetch, Q, Sum, TextField
-from django.db.models.functions import Cast
+from django.db.models import Case, Count, Exists, F, OuterRef, Prefetch, Q, Sum, TextField, When
+from django.db.models.functions import Cast, Floor
 from django.utils import timezone
 
 from ...models import (
@@ -12,6 +12,7 @@ from ...models import (
 )
 
 
+from ...domain.inventory import allocatable_quantity
 from ...domain.orders import is_overdue, step_is_bottleneck
 from . import movements
 from .records import get_row
@@ -31,6 +32,12 @@ def step_data(step):
         "sequence_number": step.sequence_number, "code": step.code, "name": step.name,
         "short_name": step.short_name, "max_concurrent_capacity": step.max_concurrent_capacity,
     }
+
+
+def pools_with_allocatable_stock():
+    free = F("lots__total_stock") - F("lots__consumed_total") - F("lots__reserved_quantity")
+    usable_per_lot = Case(When(unit="units", then=Floor(free)), default=free)
+    return Resource.objects.annotate(allocatable_unreserved=Sum(usable_per_lot, default=Decimal(0))).order_by("pk")
 
 
 def pool_data(pool):
@@ -72,7 +79,8 @@ def requirements(order, recipes, pools, execution):
             "active_lot_number": pool.active_lot_number,
             "reserved_lots": (execution.reserved_lots.get(code, {}) if code in reserved_snapshot else {}),
             "unreserved_available": pool.unreserved_available,
-            "deficit": max(Decimal("0"), needed - pool.unreserved_available) if order.status == Status.QUEUED else Decimal("0"),
+            "allocatable_unreserved": pool.allocatable_unreserved,
+            "deficit": max(Decimal("0"), needed - pool.allocatable_unreserved) if order.status == Status.QUEUED else Decimal("0"),
         })
     return result
 
@@ -108,7 +116,7 @@ def order_data(order, *, recipes=None, pools=None):
 
 def floor_data():
     steps = steps_with_stations()
-    pools = {pool.code: pool for pool in Resource.objects.all()}
+    pools = {pool.code: pool for pool in pools_with_allocatable_stock()}
     recipes = recipes_by_step()
     orders = list(order_queryset().exclude(status=Status.DISPATCHED))
     orders.sort(key=lambda order: (order.priority != Priority.URGENT, current_execution(order).queued_at, order.pk))
@@ -150,13 +158,17 @@ def dashboard():
                                    order["status"] != Status.ON_HOLD, order["priority"] != Priority.URGENT,
                                    order["current_step"]["sequence_number"]))
     overdue = sum(order["overdue"] for order in orders)
-    dispatched = ManufacturingOrder.objects.filter(status=Status.DISPATCHED)
+    dispatched = ManufacturingOrder.objects.filter(status=Status.DISPATCHED).aggregate(
+        dispatched_count=Count("pk"),
+        udi_generated_count=Count("udi_code", filter=~Q(udi_code="")),
+    )
     return {
         "active_count": len(orders), "on_schedule_count": len(orders) - overdue, "overdue_count": overdue,
         "stage_counts": [step["active_count"] for step in steps],
         "active_reservations_summary": [{key: pool[key] for key in (
             "code", "name", "unit", "reserved_quantity", "unreserved_available")} for pool in pools],
-        "dispatched_count": dispatched.count(), "udi_verified_count": dispatched.exclude(udi_code__isnull=True).count(),
+        **dispatched,
+        "udi_verified_count": dispatched["udi_generated_count"],
         "steps": steps, "active_orders": orders, "resource_pools": pools,
     }
 
@@ -218,7 +230,7 @@ def order_audit_data(order, pools):
 def order_detail(order_code: str):
     order = get_row(order_queryset(history=True), order_code=order_code)
     steps = steps_with_stations()
-    pools = {pool.code: pool for pool in Resource.objects.all()}
+    pools = {pool.code: pool for pool in pools_with_allocatable_stock()}
     payload = order_data(order, recipes=recipes_by_step(), pools=pools)
     requirements_data = (payload["current_execution"] or {}).get("requirements", [])
     options = defaultdict(list)
@@ -228,7 +240,7 @@ def order_detail(order_code: str):
         row["lot_options"] = []
         for lot in options[row["resource_code"]]:
             reserved = Decimal(row["reserved_lots"].get(lot.lot_number, "0"))
-            usable = reserved + lot.unreserved_available
+            usable = allocatable_quantity(row["unit"], reserved + lot.unreserved_available)
             if usable:
                 row["lot_options"].append({
                     "lot_number": lot.lot_number, "deductible_quantity": usable,
@@ -250,7 +262,7 @@ def order_detail(order_code: str):
 
 def analytics():
     steps = list(WorkingStep.objects.all())
-    pools = list(Resource.objects.prefetch_related("lots"))
+    pools = list(pools_with_allocatable_stock().prefetch_related("lots"))
     consumed = defaultdict(Decimal)
     reserved = defaultdict(Decimal)
     reservations = defaultdict(int)
@@ -280,7 +292,7 @@ def analytics():
         })
     return {
         "resource_pools": [{
-            **pool_data(pool),
+            **pool_data(pool), "allocatable_unreserved": pool.allocatable_unreserved,
             "steps": list(steps_by_material[pool.code].values()),
             "reserved_count": sum(count for (_, code), count in reservations.items() if code == pool.code),
             "lots": [{
@@ -348,7 +360,7 @@ def orders_page(
     default = ("current_step__sequence_number", F("completed_at").desc(nulls_first=True), "id")
     ordering = (ordering, "id") if ordering else default
     recipes = recipes_by_step()
-    pools = {pool.code: pool for pool in Resource.objects.all()}
+    pools = {pool.code: pool for pool in pools_with_allocatable_stock()}
     return {
         **paginate(queryset.order_by(*ordering), page, page_size, lambda order: order_data(order, recipes=recipes, pools=pools)),
         "facets": {"all": sum(counts.values()), "in_progress": counts.get(Status.IN_PROGRESS, 0),

@@ -12,7 +12,7 @@ export interface Dashboard {
     'code' | 'name' | 'unit' | 'reserved_quantity' | 'unreserved_available'
   >[];
   dispatched_count: number;
-  udi_verified_count: number;
+  udi_generated_count: number;
   steps: FloorStep[];
   active_orders: Order[];
   resource_pools: Pool[];

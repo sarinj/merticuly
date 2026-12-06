@@ -113,8 +113,8 @@ export function ReplenishResourceModal({
           >
             <Input
               type="number"
-              step="0.01"
-              min="0.01"
+              step={pool?.unit === 'units' ? 1 : 0.01}
+              min={pool?.unit === 'units' ? 1 : 0.01}
               placeholder="500"
               {...register('quantity_added')}
             />

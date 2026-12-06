@@ -9,5 +9,6 @@ export const operatorQueryKeys = {
 export const operatorDirectoryQuery = (get: ApiGet) =>
   queryOptions({
     queryKey: operatorQueryKeys.all,
+    refetchInterval: false,
     queryFn: ({ signal }) => getOperatorDirectory(get, signal),
   });

@@ -7,6 +7,7 @@ import type { z } from 'zod';
 import { implants } from '@/services/order/interface';
 import { useResourceAnalyticsQuery } from '@/services/resource/query/useResourceAnalyticsQuery';
 import { useCreateOrderMutation } from '@/services/order/query/orderMutation';
+import { useOpenOrder } from '@/hooks/useOpenOrder';
 import { createOrderSchema } from './createOrderSchema';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,6 +32,7 @@ interface CreateOrderModalProps {
 export function CreateOrderModal({ close }: CreateOrderModalProps) {
   const analytics = useResourceAnalyticsQuery();
   const mutation = useCreateOrderMutation();
+  const openOrder = useOpenOrder();
   const {
     register,
     handleSubmit,
@@ -53,22 +55,27 @@ export function CreateOrderModal({ close }: CreateOrderModalProps) {
       title="Create New Manufacturing Order"
       wide
       close={close}
-      description="PDPA/HIPAA anonymized intake · Enters Step 1 queue and checks Steps 1–5 material stock feasibility"
+      description="Use a synthetic case reference. The order enters the CAD queue and shows the materials needed for all five steps."
     >
       <form
         className="p-6 mobile:p-4 grid gap-3.5"
         onSubmit={handleSubmit((values) =>
-          mutation.mutate(values, { onSuccess: close })
+          mutation.mutate(values, {
+            onSuccess: (order) => {
+              close();
+              openOrder(order.order_code);
+            },
+          })
         )}
       >
         <div className="form-grid grid gap-[12px_16px] grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)]">
           <Field
-            label="Anonymized Patient / Case Ref *"
+            label="Synthetic Case Reference *"
             error={errors.case_reference?.message}
             hint={
               /^CASE-TH-\d{4}$/.test(caseReference) ? (
                 <span className="text-success">
-                  Valid anonymized token format
+                  Valid case reference format
                 </span>
               ) : undefined
             }
@@ -78,7 +85,7 @@ export function CreateOrderModal({ close }: CreateOrderModalProps) {
           <Field
             label="Surgeon / Hospital Code *"
             error={errors.hospital_code?.message}
-            hint="Authorized surgical center code"
+            hint="Use the center’s demo code"
           >
             <Input placeholder="BH-NEURO-04" {...register('hospital_code')} />
           </Field>

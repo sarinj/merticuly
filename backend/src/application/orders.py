@@ -93,13 +93,13 @@ class OrderCommands:
                     material_lot = next(number for number, amount in allocation.items() if amount)
                 actual[pool.code] = total
 
+            outcome = completion_for(order_code, step.sequence_number, actual.get("UDI_KIT", ZERO))
             session.complete_execution(operator, now)
             detail = f"{step.name} verified on {step.station_code}."
             if deductions:
                 detail += " Deducted " + " · ".join(deductions) + "."
             session.audit("STEP_COMPLETED", detail, operator, now,
                           material_summary((pool for pool, _ in materials), actual) if deductions else "")
-            outcome = completion_for(order_code, step.sequence_number)
             if outcome.next_step is not None:
                 session.queue_step(outcome.next_step, now)
             else:

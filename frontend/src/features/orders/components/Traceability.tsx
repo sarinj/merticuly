@@ -38,7 +38,7 @@ export function Traceability({ order }: TraceabilityProps) {
         )}
       >
         <h3>
-          <BadgeCheck size={20} /> UDI Verified &amp; Dispatched
+          <BadgeCheck size={20} /> UDI Generated &amp; Dispatched
         </h3>
         <strong className="font-mono">{order.udi_code}</strong>
         <p>

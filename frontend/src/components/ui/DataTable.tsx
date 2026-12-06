@@ -37,6 +37,8 @@ export function DataTable<T>({
   getSubRows,
   initialExpanded,
 }: DataTableProps<T>) {
+  'use no memo';
+  // eslint-disable-next-line react-hooks/incompatible-library -- Table instance methods read mutable state on each render.
   const table = useReactTable({
     data,
     columns,

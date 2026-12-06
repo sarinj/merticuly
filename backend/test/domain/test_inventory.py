@@ -3,7 +3,7 @@ from decimal import Decimal
 import pytest
 
 from src.domain.errors import Conflict
-from src.domain.inventory import Consumption, Lot, Pool, Reservation, adjust_lot_count, consume_pool
+from src.domain.inventory import Consumption, Lot, Pool, Reservation, adjust_lot_count, consume_pool, reserve_pool
 
 
 def test_count_correction_changes_only_physical_and_unreserved_balances():
@@ -32,3 +32,11 @@ def test_legacy_consumption_uses_own_reservations_before_unreserved_stock():
     assert pool.reserved_quantity == new.reserved_quantity + old.reserved_quantity == Decimal(10)
     assert pool.consumed_total == new.consumed_total + old.consumed_total == Decimal(48)
     assert pool.unreserved_available == new.unreserved_available + old.unreserved_available == Decimal(7)
+
+
+def test_unit_reservation_skips_legacy_fractional_lot_remainder():
+    pool = Pool(Decimal("2.5"), Decimal(0), Decimal(0), "UDI_KIT", "Kit", "units",
+                "PACKAGING_KIT", Decimal(1), "new")
+    old = Lot(Decimal("0.5"), Decimal(0), Decimal(0), "old")
+    new = Lot(Decimal(2), Decimal(0), Decimal(0), "new")
+    assert reserve_pool(pool, [old, new], Decimal(1)) == {"new": Decimal(1)}

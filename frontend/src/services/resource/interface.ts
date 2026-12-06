@@ -41,6 +41,7 @@ export interface MaterialLot {
 }
 
 export interface InventoryPool extends Pool {
+  allocatable_unreserved: Quantity;
   steps: Step[];
   reserved_count: number;
   lots: MaterialLot[];

@@ -20,7 +20,10 @@ class StartStepSerializer(serializers.Serializer):
 class ConsumptionSerializer(serializers.Serializer):
     lot_number = serializers.CharField(max_length=64, required=False)
     resource_code = serializers.ChoiceField(choices=ResourceCode)
-    actual_quantity = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0"))
+    actual_quantity = serializers.DecimalField(
+        max_digits=10, decimal_places=2, min_value=Decimal("0"),
+        help_text="Enter grams to two decimal places, or whole units for packs and kits. Dispatch requires at least one UDI kit.",
+    )
 
 
 class CompleteStepSerializer(serializers.Serializer):

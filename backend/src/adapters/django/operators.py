@@ -10,7 +10,7 @@ def as_actor(user: User) -> Actor:
 
 
 def active_operator(operator_id: int | None = None) -> User:
-    active = User.objects.filter(is_active=True)
+    active = User.objects.filter(is_active=True, account__isnull=True)
     if operator_id is None:
         user = active.filter(operator_code=settings.DEMO_OPERATOR_CODE).first()
     else:
@@ -26,7 +26,7 @@ def operator_directory() -> dict:
 
     return {
         "default": profile(active_operator()),
-        "operators": [profile(user) for user in User.objects.filter(is_active=True)],
+        "operators": [profile(user) for user in User.objects.filter(is_active=True, account__isnull=True)],
     }
 
 

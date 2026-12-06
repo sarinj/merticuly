@@ -29,6 +29,9 @@ export function StartStep({ order }: StartStepProps) {
     defaultValues: { station_code: available[0]?.code ?? '' },
   });
   const selected = useWatch({ control, name: 'station_code' });
+  const hasAvailableSelection = available.some(
+    (station) => station.code === selected
+  );
   const occupiedCount = order.stations.filter(
     (station) => station.occupied
   ).length;
@@ -69,7 +72,7 @@ export function StartStep({ order }: StartStepProps) {
             {deficits.map((row) => (
               <div key={row.resource_code}>
                 {row.name} needs {amount(row.baseline_quantity, row.unit)}.{' '}
-                {amount(row.unreserved_available, row.unit)} available.
+                {amount(row.allocatable_unreserved, row.unit)} available.
               </div>
             ))}
           </div>
@@ -94,7 +97,7 @@ export function StartStep({ order }: StartStepProps) {
                     label: `${station.code} (${station.is_down ? 'Down' : station.occupied ? 'Occupied' : 'Available'})`,
                     disabled: station.occupied || station.is_down,
                   }))}
-                  value={field.value}
+                  value={hasAvailableSelection ? field.value : ''}
                   onValueChange={field.onChange}
                   onBlur={field.onBlur}
                   ref={field.ref}
@@ -127,11 +130,7 @@ export function StartStep({ order }: StartStepProps) {
         <FormError error={mutation.error} />
         <Button
           type="submit"
-          disabled={
-            mutation.isPending ||
-            blocked ||
-            !available.some((station) => station.code === selected)
-          }
+          disabled={mutation.isPending || blocked || !hasAvailableSelection}
         >
           Start Step &amp; Lock Reservation <ArrowRight size={16} />
         </Button>

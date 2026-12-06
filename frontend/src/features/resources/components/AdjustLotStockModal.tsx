@@ -197,7 +197,7 @@ export function AdjustLotStockModal({
           >
             <Input
               type="number"
-              step="0.01"
+              step={pool?.unit === 'units' ? 1 : 0.01}
               min="0"
               {...register('new_unreserved')}
             />

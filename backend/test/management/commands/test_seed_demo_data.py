@@ -1,13 +1,27 @@
 from decimal import Decimal
+from itertools import groupby, pairwise
+from operator import attrgetter
 
 import pytest
 from django.core.management import call_command
 from django.db.models import Sum
 
-from src.models import ManufacturingOrder, MaterialConsumptionLog, Resource, ResourceReplenishmentLog, StepMaterialRequirement, StockAdjustment
+from src.models import (
+    ManufacturingOrder, MaterialConsumptionLog, OrderStepExecution, Resource,
+    ResourceReplenishmentLog, StepMaterialRequirement, StockAdjustment,
+)
 from test.support import PACK, PEEK, TI, UDI, order, pool
 
 pytestmark = pytest.mark.django_db(transaction=True)
+
+
+def test_seed_has_no_overlapping_station_bookings():
+    call_command("seed_demo_data", verbosity=0)
+    bookings = OrderStepExecution.objects.exclude(started_at=None).order_by("step_id", "station_code", "started_at")
+    for station, executions in groupby(bookings, key=attrgetter("step_id", "station_code")):
+        for earlier, later in pairwise(executions):
+            assert earlier.completed_at is not None, f"{station} was still occupied"
+            assert earlier.completed_at <= later.started_at, f"{station} has overlapping executions"
 
 
 def test_seed_reconciles_all_ledgers_and_is_idempotent():

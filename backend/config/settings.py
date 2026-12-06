@@ -7,7 +7,7 @@ DEBUG = os.getenv("DJANGO_DEBUG", "1") == "1"
 ALLOWED_HOSTS = os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,backend").split(",")
 ROOT_URLCONF = "config.urls"
 INSTALLED_APPS = [
-    "django.contrib.contenttypes", "django.contrib.staticfiles", "corsheaders",
+    "django.contrib.auth", "django.contrib.contenttypes", "django.contrib.staticfiles", "corsheaders",
     "rest_framework", "drf_spectacular", "drf_spectacular_sidecar", "src.apps.MesConfig",
 ]
 TEMPLATES = [{"BACKEND": "django.template.backends.django.DjangoTemplates", "APP_DIRS": True}]
@@ -44,6 +44,7 @@ SPECTACULAR_SETTINGS = {
 CORS_ALLOWED_ORIGINS = os.getenv("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
 CORS_ALLOW_HEADERS = (*default_headers, "x-operator-id")
 DEMO_OPERATOR_CODE = os.getenv("DEMO_OPERATOR_CODE", "OP-AM-12")
+DEMO_QA_PASSWORD = os.getenv("DEMO_QA_PASSWORD", "demo-qa-release" if DEBUG else "")
 TIME_ZONE = "Asia/Bangkok"
 USE_TZ = True
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
