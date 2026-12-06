@@ -1,8 +1,7 @@
 'use client';
 
-import { useState } from 'react';
 import { PlusSquare, SlidersHorizontal } from 'lucide-react';
-import { useResourceAnalyticsQuery } from '@/services/resource/query/useResourceAnalyticsQuery';
+import { useResourceAnalytics } from '../hooks/useResourceAnalytics';
 import { Button } from '@/components/ui/button';
 import {
   AllocationLegend,
@@ -17,10 +16,15 @@ import { StockMovementLedger } from './StockMovementLedger';
 import { cn } from '@/lib/utils';
 
 export function ResourceAnalytics() {
-  const [stockAction, setStockAction] = useState<'replenish' | 'adjust' | null>(
-    null
-  );
-  const query = useResourceAnalyticsQuery();
+  const {
+    query,
+    stockAction,
+    canAdjustStock,
+    canReplenishStock,
+    openAdjustStock,
+    openReplenishStock,
+    closeStockAction,
+  } = useResourceAnalytics();
   const data = query.data;
   return (
     <div
@@ -38,12 +42,8 @@ export function ResourceAnalytics() {
         <div className="flex items-center gap-3 flex-wrap [&_.button:first-child]:!border-line">
           <Button
             variant="outline"
-            disabled={
-              !data?.resource_pools.some((pool) =>
-                pool.lots.some((lot) => !lot.closed)
-              )
-            }
-            onClick={() => setStockAction('adjust')}
+            disabled={!canAdjustStock}
+            onClick={openAdjustStock}
           >
             <SlidersHorizontal size={16} />
             Adjust Stock
@@ -51,8 +51,8 @@ export function ResourceAnalytics() {
           <Button
             variant="outline"
             className="text-primary"
-            disabled={!data?.resource_pools.length}
-            onClick={() => setStockAction('replenish')}
+            disabled={!canReplenishStock}
+            onClick={openReplenishStock}
           >
             <PlusSquare size={16} />
             Replenish Stock
@@ -79,13 +79,13 @@ export function ResourceAnalytics() {
           {stockAction === 'replenish' && (
             <ReplenishResourceModal
               pools={data.resource_pools}
-              close={() => setStockAction(null)}
+              close={closeStockAction}
             />
           )}
           {stockAction === 'adjust' && (
             <AdjustLotStockModal
               pools={data.resource_pools}
-              close={() => setStockAction(null)}
+              close={closeStockAction}
             />
           )}
         </>

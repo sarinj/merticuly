@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ArrowRight } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Status, type Order } from '@/services/order/interface';
@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/DataTable';
 import { actionLabel, Badge, Elapsed, stageTone } from '@/components/ui/mes';
 import { cn } from '@/lib/utils';
+import { useDashboardLiveOrders } from '../hooks/useDashboardLiveOrders';
 
 interface DashboardLiveOrdersTableProps {
   orders: Order[];
@@ -15,15 +16,14 @@ interface DashboardLiveOrdersTableProps {
 export function DashboardLiveOrdersTable({
   orders,
 }: DashboardLiveOrdersTableProps) {
-  const [filter, setFilter] = useState('all');
+  const { filter, setFilter, visible, filters } =
+    useDashboardLiveOrders(orders);
+  const filterLabels = {
+    all: `All (${orders.length})`,
+    urgent: 'Urgent Surgery',
+    hold: 'Quality Hold',
+  };
   const open = useOpenOrder();
-  const visible = orders.filter(
-    (order) =>
-      filter === 'all' ||
-      (filter === 'urgent'
-        ? order.priority === 'URGENT'
-        : order.status === Status.ON_HOLD)
-  );
   const columns = useMemo<ColumnDef<Order>[]>(
     () => [
       {
@@ -121,18 +121,14 @@ export function DashboardLiveOrdersTable({
             "[&_button[aria-pressed='true']]:border-[#dceffb] [&_button[aria-pressed='true']]:text-[#0c4a6e]"
           )}
         >
-          {[
-            ['all', `All (${orders.length})`],
-            ['urgent', 'Urgent Surgery'],
-            ['hold', 'Quality Hold'],
-          ].map(([value, label]) => (
+          {filters.map((value) => (
             <button
               key={value}
               type="button"
               aria-pressed={filter === value}
               onClick={() => setFilter(value)}
             >
-              {label}
+              {filterLabels[value]}
             </button>
           ))}
         </div>

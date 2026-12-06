@@ -1,11 +1,8 @@
 'use client';
 
-import { useState } from 'react';
 import { Search } from 'lucide-react';
-import type { SortingState } from '@tanstack/react-table';
 import { implants, Status } from '@/services/order/interface';
-import type { Filters } from '@/services/shared/interface';
-import { useOrdersQuery } from '@/services/order/query/useOrdersQuery';
+import { useOrdersDirectory } from '../hooks/useOrdersDirectory';
 import { Input } from '@/components/ui/input';
 import { SelectControl } from '@/components/ui/select';
 import { Pagination } from '@/components/ui/DataTable';
@@ -31,28 +28,21 @@ interface OrdersDirectoryProps {
 }
 
 export function OrdersDirectory({ initialSearch }: OrdersDirectoryProps) {
-  const [search, setSearch] = useState(initialSearch);
-  const [status, setStatus] = useState('');
-  const [step, setStep] = useState('');
-  const [implant, setImplant] = useState('');
-  const [sorting, setSorting] = useState<SortingState>([]);
-  const [page, setPage] = useState(1);
-  const sorted = sorting[0];
-  const filters: Filters = {
-    ...(search.trim() ? { search: search.trim() } : {}),
-    ...(status ? { status } : {}),
-    ...(step ? { step } : {}),
-    ...(implant ? { implant_category: implant } : {}),
-    ...(sorted ? { ordering: `${sorted.desc ? '-' : ''}${sorted.id}` } : {}),
-    ...(page > 1 ? { page } : {}),
-  };
-  const query = useOrdersQuery(filters);
+  const {
+    query,
+    search,
+    status,
+    step,
+    implant,
+    sorting,
+    setPage,
+    updateSorting,
+    changeSearch,
+    changeStatus,
+    changeStep,
+    changeImplant,
+  } = useOrdersDirectory(initialSearch);
   const data = query.data;
-
-  const updateSorting: typeof setSorting = (next) => {
-    setSorting(next);
-    setPage(1);
-  };
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,_1fr)] content-start gap-4 p-6 mobile:px-3 mobile:py-4">
@@ -82,10 +72,7 @@ export function OrdersDirectory({ initialSearch }: OrdersDirectoryProps) {
                     status !== value,
                 }
               )}
-              onClick={() => {
-                setStatus(value);
-                setPage(1);
-              }}
+              onClick={() => changeStatus(value)}
             >
               {label}
               {data && ` (${data.facets[facet]})`}
@@ -98,10 +85,7 @@ export function OrdersDirectory({ initialSearch }: OrdersDirectoryProps) {
             aria-label="Filter orders by step"
             className={cn(filterSelectClass, 'xl:w-[104px]')}
             value={step || 'all'}
-            onValueChange={(value) => {
-              setStep(value === 'all' ? '' : value);
-              setPage(1);
-            }}
+            onValueChange={changeStep}
             options={[
               { value: 'all', label: 'All Steps' },
               ...[1, 2, 3, 4, 5].map((number) => ({
@@ -117,10 +101,7 @@ export function OrdersDirectory({ initialSearch }: OrdersDirectoryProps) {
             aria-label="Filter orders by implant category"
             className={cn(filterSelectClass, 'xl:w-[202px]')}
             value={implant || 'all'}
-            onValueChange={(value) => {
-              setImplant(value === 'all' ? '' : value);
-              setPage(1);
-            }}
+            onValueChange={changeImplant}
             options={[
               { value: 'all', label: 'All Categories' },
               ...Object.entries(implants).map(([value, label]) => ({
@@ -144,10 +125,7 @@ export function OrdersDirectory({ initialSearch }: OrdersDirectoryProps) {
               className="w-full min-w-0 border-0 bg-transparent placeholder:text-muted focus-visible:outline-none"
               maxLength={100}
               value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setPage(1);
-              }}
+              onChange={(event) => changeSearch(event.target.value)}
             />
           </label>
         )}

@@ -1,11 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Search } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
-import type { Filters } from '@/services/shared/interface';
 import type { StockMovement, Pool } from '@/services/resource/interface';
 import { ictTimestamp } from '@/lib/ict';
 import { useOpenOrder } from '@/hooks/useOpenOrder';
-import { useResourceLedgerQuery } from '@/services/resource/query/useResourceLedgerQuery';
+import { useStockMovementLedger } from '../hooks/useStockMovementLedger';
 import { Input } from '@/components/ui/input';
 import { SelectControl } from '@/components/ui/select';
 import { DataTable, Pagination } from '@/components/ui/DataTable';
@@ -17,17 +16,16 @@ interface StockMovementLedgerProps {
 }
 
 export function StockMovementLedger({ pools }: StockMovementLedgerProps) {
-  const [search, setSearch] = useState('');
-  const [resource, setResource] = useState('');
-  const [activity, setActivity] = useState('');
-  const [page, setPage] = useState(1);
-  const filters: Filters = {
-    ...(search.trim() ? { search: search.trim() } : {}),
-    ...(resource ? { resource } : {}),
-    ...(activity ? { activity } : {}),
-    ...(page > 1 ? { page } : {}),
-  };
-  const query = useResourceLedgerQuery(filters);
+  const {
+    query,
+    search,
+    resource,
+    activity,
+    setPage,
+    changeSearch,
+    changeResource,
+    changeActivity,
+  } = useStockMovementLedger();
   const open = useOpenOrder();
   const columns = useMemo<ColumnDef<StockMovement>[]>(
     () => [
@@ -158,19 +156,13 @@ export function StockMovementLedger({ pools }: StockMovementLedgerProps) {
               placeholder="Order, Ref, or Lot #…"
               value={search}
               maxLength={100}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setPage(1);
-              }}
+              onChange={(event) => changeSearch(event.target.value)}
             />
           </label>
           <SelectControl
             aria-label="Filter ledger by resource"
             value={resource || 'all'}
-            onValueChange={(value) => {
-              setResource(value === 'all' ? '' : value);
-              setPage(1);
-            }}
+            onValueChange={changeResource}
             options={[
               { value: 'all', label: 'All Materials' },
               ...pools.map((pool) => ({ value: pool.code, label: pool.name })),
@@ -179,10 +171,7 @@ export function StockMovementLedger({ pools }: StockMovementLedgerProps) {
           <SelectControl
             aria-label="Filter ledger by activity"
             value={activity || 'all'}
-            onValueChange={(value) => {
-              setActivity(value === 'all' ? '' : value);
-              setPage(1);
-            }}
+            onValueChange={changeActivity}
             options={[
               { value: 'all', label: 'All Activity' },
               { value: 'CONSUMPTION', label: 'Consumption' },
