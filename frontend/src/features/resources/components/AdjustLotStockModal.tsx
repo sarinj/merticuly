@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { amount } from '@/components/ui/mes';
 import { SelectControl } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
 
 const reasonLabels: Record<(typeof adjustmentReasons)[number], string> = {
   CYCLE_COUNT: 'Cycle Count Variance',
@@ -87,12 +88,12 @@ export function AdjustLotStockModal({
       close={close}
     >
       <form
-        className="dialog-body form-stack"
+        className="p-6 mobile:p-4 grid gap-3.5"
         onSubmit={handleSubmit((values) =>
           mutation.mutate(values, { onSuccess: close })
         )}
       >
-        <div className="form-grid">
+        <div className="form-grid grid gap-[12px_16px] grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)]">
           <Field label="Material Pool *" error={errors.resource_code?.message}>
             <Controller
               control={control}
@@ -148,7 +149,13 @@ export function AdjustLotStockModal({
           </Field>
         </div>
         {pool && lot && (
-          <dl className="stock-balance form-grid">
+          <dl
+            className={cn(
+              'py-2.5 px-3 border border-line rounded-md bg-surface',
+              '[&_dt]:text-muted [&_dt]:text-[11px] [&_dd]:font-[650] [&_dd]:text-[18px] [&_dd]:font-mono',
+              'form-grid grid gap-[12px_16px] grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)]'
+            )}
+          >
             <div>
               <dt>Current Unreserved</dt>
               <dd>{amount(lot.unreserved_available, pool.unit)}</dd>
@@ -162,7 +169,14 @@ export function AdjustLotStockModal({
           </dl>
         )}
         {stale && lot && (
-          <div className="notice warning">
+          <div
+            className={cn(
+              'flex items-start gap-2 rounded-md py-[9px] px-2.5 text-[12px]',
+              "[&[role='alert']]:block [&_svg]:shrink-0 [&.danger]:bg-red-soft [&.danger]:text-danger",
+              '[&.warning]:bg-amber-soft [&.warning]:text-warning',
+              'warning'
+            )}
+          >
             Stock changed while you were editing.
             <Button
               variant="outline"
@@ -176,7 +190,7 @@ export function AdjustLotStockModal({
             </Button>
           </div>
         )}
-        <div className="form-grid">
+        <div className="form-grid grid gap-[12px_16px] grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)]">
           <Field
             label={`New Unreserved Count${pool ? ` (${pool.unit})` : ''} *`}
             error={errors.new_unreserved?.message}
@@ -188,11 +202,24 @@ export function AdjustLotStockModal({
               {...register('new_unreserved')}
             />
           </Field>
-          <div className="field">
-            <label htmlFor="net-variance">Net Variance</label>
+          <div>
+            <label
+              className="grid gap-1 text-[12px] font-semibold"
+              htmlFor="net-variance"
+            >
+              Net Variance
+            </label>
             <output
               id="net-variance"
-              className={`variance mono ${delta === null || !delta ? '' : delta < 0 ? 'text-warning' : 'text-success'}`}
+              className={cn(
+                'block min-h-9 rounded-md border border-line bg-surface px-3 py-[7px] font-mono',
+                delta !== null &&
+                  delta < 0 &&
+                  'border-amber-400 bg-amber-50 text-warning',
+                delta !== null &&
+                  delta > 0 &&
+                  'border-emerald-200 bg-emerald-50 text-success'
+              )}
             >
               {pool && delta !== null
                 ? `${delta > 0 ? '+' : ''}${amount(delta, pool.unit)}`
@@ -223,7 +250,7 @@ export function AdjustLotStockModal({
           <Textarea rows={2} {...register('note')} />
         </Field>
         <FormError error={mutation.error} />
-        <div className="modal-footer">
+        <div className="[border-top:1px_solid_var(--line)] pt-2 flex flex-wrap justify-end gap-2">
           <Button variant="outline" onClick={close}>
             Cancel
           </Button>

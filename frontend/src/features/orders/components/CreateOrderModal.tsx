@@ -2,15 +2,9 @@
 
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CircleCheck, CirclePlus, TriangleAlert } from 'lucide-react';
+import { CirclePlus } from 'lucide-react';
 import type { z } from 'zod';
-import { implants, type Implant } from '@/services/order/interface';
-import {
-  materialShortNames,
-  type Analytics,
-  type Pool,
-  type ResourceCode,
-} from '@/services/resource/interface';
+import { implants } from '@/services/order/interface';
 import { useResourceAnalyticsQuery } from '@/services/resource/query/useResourceAnalyticsQuery';
 import { useCreateOrderMutation } from '@/services/order/query/orderMutation';
 import { createOrderSchema } from './createOrderSchema';
@@ -21,96 +15,14 @@ import { SelectControl } from '@/components/ui/select';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Overlay } from '@/components/ui/dialog';
 import { Field, FormError } from '@/components/ui/forms';
-import { amount, Badge, QueryMessage } from '@/components/ui/mes';
+import { QueryMessage } from '@/components/ui/mes';
+import { Feasibility } from './Feasibility';
+import { cn } from '@/lib/utils';
 
 const implantOptions = Object.entries(implants).map(([value, label]) => ({
   value,
   label,
 }));
-
-const categoryLabels: Record<Pool['category'], string> = {
-  RAW_BIOMATERIAL: 'Raw Biomaterial',
-  STERILE_CONSUMABLE: 'Sterilization Consumable',
-  PACKAGING_KIT: 'Packaging Consumable',
-};
-
-interface FeasibilityProps {
-  data: Analytics;
-  implant: Implant;
-}
-
-function Feasibility({ data, implant }: FeasibilityProps) {
-  const rows = data.recipe_matrix[implant] ?? [];
-  const totals = new Map<ResourceCode, number>();
-  const firstShortStep = new Map<ResourceCode, number>();
-  const pools = new Map(data.resource_pools.map((pool) => [pool.code, pool]));
-  for (const row of rows) {
-    const total =
-      (totals.get(row.resource_code) ?? 0) +
-      Math.round(Number(row.baseline_quantity) * 100);
-    totals.set(row.resource_code, total);
-    const pool = pools.get(row.resource_code);
-    if (
-      pool &&
-      total > Math.round(Number(pool.unreserved_available) * 100) &&
-      !firstShortStep.has(row.resource_code)
-    ) {
-      firstShortStep.set(row.resource_code, row.step_sequence);
-    }
-  }
-  return (
-    <section className="estimate material-estimate">
-      <h3>Estimated Material Allocation (Steps 1–5)</h3>
-      <div className="estimate-feasibility" aria-live="polite">
-        {!firstShortStep.size && (
-          <Badge tone="green">
-            <CircleCheck size={13} /> Sufficient Stock Available
-          </Badge>
-        )}
-        {[...firstShortStep].map(([code, step]) => {
-          const pool = pools.get(code);
-          if (!pool) return null;
-          const needed = rows
-            .filter(
-              (row) => row.resource_code === code && row.step_sequence <= step
-            )
-            .reduce(
-              (sum, row) =>
-                sum + Math.round(Number(row.baseline_quantity) * 100),
-              0
-            );
-          const deficit =
-            (needed - Math.round(Number(pool.unreserved_available) * 100)) /
-            100;
-          return (
-            <Badge tone="amber" key={code}>
-              <TriangleAlert size={13} /> Low {materialShortNames[code]} Stock:{' '}
-              {amount(pool.unreserved_available, pool.unit)} Avail (Replenish +
-              {amount(deficit, pool.unit)} before Step {step})
-            </Badge>
-          );
-        })}
-      </div>
-      <div className="estimate-values">
-        {data.resource_pools
-          .filter((pool) => totals.has(pool.code))
-          .map((pool) => {
-            const quantity = (totals.get(pool.code) ?? 0) / 100;
-            return (
-              <div key={pool.code}>
-                <small>{categoryLabels[pool.category]}</small>
-                <strong className="mono">
-                  {pool.unit === 'g'
-                    ? `${amount(quantity, pool.unit)} ${materialShortNames[pool.code]}`
-                    : `${quantity} ${pool.name}`}
-                </strong>
-              </div>
-            );
-          })}
-      </div>
-    </section>
-  );
-}
 
 interface CreateOrderModalProps {
   close: () => void;
@@ -144,12 +56,12 @@ export function CreateOrderModal({ close }: CreateOrderModalProps) {
       description="PDPA/HIPAA anonymized intake · Enters Step 1 queue and checks Steps 1–5 material stock feasibility"
     >
       <form
-        className="dialog-body form-stack"
+        className="p-6 mobile:p-4 grid gap-3.5"
         onSubmit={handleSubmit((values) =>
           mutation.mutate(values, { onSuccess: close })
         )}
       >
-        <div className="form-grid">
+        <div className="form-grid grid gap-[12px_16px] grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)]">
           <Field
             label="Anonymized Patient / Case Ref *"
             error={errors.case_reference?.message}
@@ -218,19 +130,33 @@ export function CreateOrderModal({ close }: CreateOrderModalProps) {
             render={({ field }) => (
               <RadioGroup
                 aria-label="Priority Level"
-                className="form-grid"
+                className="form-grid grid gap-[12px_16px] grid-cols-[minmax(0,_1fr)_minmax(0,_1fr)]"
                 value={field.value}
                 onValueChange={field.onChange}
                 onBlur={field.onBlur}
               >
-                <label className="radio-card">
+                <label
+                  className={cn(
+                    'flex items-center gap-2 p-2 border border-line rounded-md font-semibold',
+                    "[&:has([data-state='checked'])]:border-medical-cyan [&:has([data-state='checked'])]:bg-[#dceffb]",
+                    "[&:has([data-state='checked'])]:text-[#0c4a6e] [&_small]:block [&_small]:text-[#334155]",
+                    '[&_small]:text-[12px] [&_small]:font-normal'
+                  )}
+                >
                   <RadioGroupItem ref={field.ref} value="URGENT" />
                   <span>
                     Urgent Surgery
                     <small>Prioritized at top of step queues</small>
                   </span>
                 </label>
-                <label className="radio-card">
+                <label
+                  className={cn(
+                    'flex items-center gap-2 p-2 border border-line rounded-md font-semibold',
+                    "[&:has([data-state='checked'])]:border-medical-cyan [&:has([data-state='checked'])]:bg-[#dceffb]",
+                    "[&:has([data-state='checked'])]:text-[#0c4a6e] [&_small]:block [&_small]:text-[#334155]",
+                    '[&_small]:text-[12px] [&_small]:font-normal'
+                  )}
+                >
                   <RadioGroupItem value="STANDARD" />
                   <span>
                     Standard Queue<small>Normal FIFO step queue</small>
@@ -249,7 +175,7 @@ export function CreateOrderModal({ close }: CreateOrderModalProps) {
           />
         )}
         <FormError error={mutation.error} />
-        <div className="modal-footer">
+        <div className="[border-top:1px_solid_var(--line)] pt-2 flex flex-wrap justify-end gap-2">
           <Button variant="outline" onClick={close}>
             Cancel
           </Button>

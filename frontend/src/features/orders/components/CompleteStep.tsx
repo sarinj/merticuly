@@ -1,138 +1,22 @@
-'use client';
-
 import { useState } from 'react';
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { ArrowRight, CirclePause, LockKeyhole, Plus, X } from 'lucide-react';
+import { ArrowRight, CirclePause, Plus, X } from 'lucide-react';
 import type { z } from 'zod';
 import { materialShortNames } from '@/services/resource/interface';
 import type { OrderDetail, Requirement } from '@/services/order/interface';
 import {
   useCompleteStepMutation,
   useHoldOrderMutation,
-  useResolveHoldMutation,
-  useStartStepMutation,
 } from '@/services/order/query/orderMutation';
-import {
-  completeStepSchema,
-  holdOrderSchema,
-  reworkOrderSchema,
-  startStepSchema,
-} from './stepActionSchemas';
+import { completeStepSchema, holdOrderSchema } from './stepActionSchemas';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { SelectControl } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Field, FormError } from '@/components/ui/forms';
 import { amount } from '@/components/ui/mes';
-
-interface StartStepProps {
-  order: OrderDetail;
-}
-
-export function StartStep({ order }: StartStepProps) {
-  const mutation = useStartStepMutation(order.order_code);
-  const available = order.stations.filter(
-    (station) => !station.occupied && !station.is_down
-  );
-  const {
-    handleSubmit,
-    control,
-    formState: { errors },
-  } = useForm<z.infer<typeof startStepSchema>>({
-    resolver: zodResolver(startStepSchema),
-    defaultValues: { station_code: available[0]?.code ?? '' },
-  });
-  const selected = useWatch({ control, name: 'station_code' });
-  const occupiedCount = order.stations.filter(
-    (station) => station.occupied
-  ).length;
-  const full =
-    !available.length ||
-    occupiedCount >= order.current_step.max_concurrent_capacity;
-  const deficits =
-    order.current_execution?.requirements?.filter(
-      (row) => Number(row.deficit) > 0
-    ) ?? [];
-  const blocked = full || deficits.length > 0;
-  return (
-    <section className="action-panel">
-      <h3>Start Step &amp; Lock Reservation</h3>
-      {blocked && (
-        <div className="notice danger" role="status">
-          <LockKeyhole size={16} />
-          <div>
-            {full && (
-              <div>
-                No capacity available at this step. {occupiedCount}/
-                {order.current_step.max_concurrent_capacity} stations occupied.
-              </div>
-            )}
-            {deficits.map((row) => (
-              <div key={row.resource_code}>
-                {row.name} needs {amount(row.baseline_quantity, row.unit)}.{' '}
-                {amount(row.unreserved_available, row.unit)} available.
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-      <form
-        className="form-stack"
-        onSubmit={handleSubmit((values) => mutation.mutate(values))}
-      >
-        <div className="form-grid">
-          <Field label="Available Station" error={errors.station_code?.message}>
-            <Controller
-              control={control}
-              name="station_code"
-              render={({ field, fieldState }) => (
-                <SelectControl
-                  aria-label="Available Station"
-                  aria-invalid={fieldState.invalid}
-                  placeholder="Select a station"
-                  options={order.stations.map((station) => ({
-                    value: station.code,
-                    label: `${station.code} (${station.is_down ? 'Down' : station.occupied ? 'Occupied' : 'Available'})`,
-                    disabled: station.occupied || station.is_down,
-                  }))}
-                  value={field.value}
-                  onValueChange={field.onChange}
-                  onBlur={field.onBlur}
-                  ref={field.ref}
-                />
-              )}
-            />
-          </Field>
-        </div>
-        {order.current_execution?.requirements?.length ? (
-          <div className="resource-pills">
-            {order.current_execution.requirements.map((row) => (
-              <span key={row.resource_code}>
-                {amount(row.baseline_quantity, row.unit)} {row.name}
-              </span>
-            ))}
-          </div>
-        ) : (
-          <p className="muted">
-            No material reservation is needed for this stage.
-          </p>
-        )}
-        <FormError error={mutation.error} />
-        <Button
-          type="submit"
-          disabled={
-            mutation.isPending ||
-            blocked ||
-            !available.some((station) => station.code === selected)
-          }
-        >
-          Start Step &amp; Lock Reservation <ArrowRight size={16} />
-        </Button>
-      </form>
-    </section>
-  );
-}
+import { cn } from '@/lib/utils';
 
 interface HoldFormProps {
   code: string;
@@ -150,7 +34,7 @@ function HoldForm({ code, cancel }: HoldFormProps) {
   });
   return (
     <form
-      className="form-stack hold-form"
+      className="grid gap-3.5 p-3 rounded-md border border-[#fcd34d] bg-[#fffbeb]"
       onSubmit={handleSubmit((values) => mutation.mutate(values))}
     >
       <Field label="Hold Reason" error={errors.hold_reason?.message}>
@@ -161,7 +45,7 @@ function HoldForm({ code, cancel }: HoldFormProps) {
         />
       </Field>
       <FormError error={mutation.error} />
-      <div className="form-buttons">
+      <div className="flex flex-wrap justify-end gap-2">
         <Button variant="outline" onClick={cancel}>
           Cancel
         </Button>
@@ -211,32 +95,42 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
   const consumptions = useWatch({ control, name: 'consumptions' });
   const materialStep = requirements.length > 0;
   return (
-    <section className="action-panel">
-      <div className="section-heading">
+    <section
+      className={cn(
+        'grid gap-3 p-4 border border-medical-cyan rounded-lg bg-surface',
+        '[&_h3]:text-[16px] [&_.section-heading>span]:text-[11px] [&_form>.button]:w-full'
+      )}
+    >
+      <div className="section-heading flex items-center justify-between gap-2 min-w-[0] [section>&]:mb-2 mobile:[section>&]:flex-wrap">
         <h3>
           {materialStep
             ? 'Confirm Material Consumption & Advance'
             : 'Verify Step & Advance'}
         </h3>
-        <span className="mono text-primary">
+        <span className="font-mono text-primary">
           {final
             ? 'Final UDI dispatch'
             : `Step ${sequence} → Step ${sequence + 1}`}
         </span>
       </div>
       <form
-        className="form-stack"
+        className="grid gap-3.5"
         onSubmit={handleSubmit((values) =>
           mutation.mutate({ ...values, qa_verified: true })
         )}
       >
         {!materialStep && (
-          <p className="muted">No physical stock consumed at this stage</p>
+          <p className="text-muted">No physical stock consumed at this stage</p>
         )}
         {materialStep && (
-          <div className="required-material">
+          <div
+            className={cn(
+              'py-2.5 px-3 border border-line rounded-md flex justify-between gap-2 bg-white',
+              '[&>span]:text-muted [&>span]:text-[11px] [&_strong]:text-[12px]'
+            )}
+          >
             <span>Required Material</span>
-            <strong className="mono">
+            <strong className="font-mono">
               {requirements
                 .map(
                   (material) =>
@@ -267,15 +161,15 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
             ) / 100;
           return (
             <fieldset
-              className="lot-allocations"
+              className="min-w-[0] grid gap-[5px] [&_h4]:text-[12px] [&_h4]:font-semibold [&_.text-link:disabled]:opacity-[0.45]"
               key={material.resource_code}
               aria-label={`${material.name} lot allocations`}
             >
-              <div className="section-heading">
+              <div className="section-heading flex items-center justify-between gap-2 min-w-[0] [section>&]:mb-2 mobile:[section>&]:flex-wrap">
                 <h4>Material Lot Allocations *</h4>
                 <button
                   type="button"
-                  className="text-link"
+                  className="inline-flex items-center gap-1.5 text-primary font-[650] text-[12px] whitespace-nowrap hover:underline"
                   disabled={!unused}
                   onClick={() => {
                     if (unused)
@@ -308,7 +202,17 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
                   ),
                 }));
                 return (
-                  <div className="lot-allocation-row" key={row.id}>
+                  <div
+                    className={cn(
+                      'grid grid-cols-[minmax(0,_1fr)_minmax(65px,_20%)_20px] gap-[5px] items-start p-1 bg-white border',
+                      'border-line rounded-md',
+                      '[&_.select-trigger]:min-h-[30px] [&_.select-trigger]:py-1 [&_.select-trigger]:text-[12px]',
+                      '[&_.select-trigger]:rounded [&_.select-trigger]:bg-surface [&_.field_.ui-input]:min-h-[30px]',
+                      '[&_.field_.ui-input]:py-1 [&_.field_.ui-input]:text-[12px] [&_.field_.ui-input]:rounded',
+                      '[&_.field_.ui-input]:bg-surface'
+                    )}
+                    key={row.id}
+                  >
                     <Field
                       label=""
                       error={errors.consumptions?.[index]?.lot_number?.message}
@@ -340,7 +244,15 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
                         type="hidden"
                         {...register(`consumptions.${index}.resource_code`)}
                       />
-                      <span className="lot-allocation-quantity">
+                      <span
+                        className={cn(
+                          'flex items-center relative',
+                          '[&_.ui-input]:px-[8px_28px] [&_.ui-input]:[appearance:textfield]',
+                          '[&_input::-webkit-inner-spin-button]:appearance-none',
+                          '[&_input::-webkit-outer-spin-button]:appearance-none [&_small]:absolute [&_small]:right-1.5',
+                          '[&_small]:pointer-events-none [&_small]:m-0 [&_small]:text-[10px]'
+                        )}
+                      >
                         <Input
                           aria-label={`Quantity for lot ${position + 1} (${material.unit})`}
                           type="number"
@@ -353,7 +265,7 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
                     </Field>
                     <button
                       type="button"
-                      className="lot-allocation-remove"
+                      className="min-h-[30px] grid place-items-center disabled:opacity-[0.35]"
                       aria-label={`Remove lot ${position + 1}`}
                       disabled={rows.length === 1}
                       onClick={() => remove(index)}
@@ -363,13 +275,19 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
                   </div>
                 );
               })}
-              <div className="lot-allocation-total" aria-live="polite">
+              <div
+                className="flex items-center justify-between gap-[5px] py-1.5 px-2 text-[11px] rounded-[5px] bg-[#eef2f7]"
+                aria-live="polite"
+              >
                 <span>
                   Total Allocated ({rows.length}{' '}
                   {rows.length === 1 ? 'lot' : 'lots'})
                 </span>
                 <strong
-                  className={`mono ${allocated === required ? 'text-success' : 'text-warning'}`}
+                  className={cn(
+                    'font-mono',
+                    allocated === required ? 'text-success' : 'text-warning'
+                  )}
                 >
                   {amount(allocated, material.unit)} /{' '}
                   {amount(required, material.unit)}
@@ -392,7 +310,7 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
           <ArrowRight size={16} />
         </Button>
       </form>
-      <div className="hold-section">
+      <div className="[border-top:1px_solid_var(--line)] pt-2 [&>.button]:w-full">
         {hold ? (
           <HoldForm code={order.order_code} cancel={() => setHold(false)} />
         ) : (
@@ -406,121 +324,6 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
           </Button>
         )}
       </div>
-    </section>
-  );
-}
-
-interface ReworkFormProps {
-  order: OrderDetail;
-  cancel: () => void;
-}
-
-function ReworkForm({ order, cancel }: ReworkFormProps) {
-  const schema = reworkOrderSchema(order.current_step.sequence_number);
-  const mutation = useResolveHoldMutation(order.order_code);
-  const {
-    register,
-    handleSubmit,
-    control,
-    formState: { errors },
-  } = useForm<z.input<typeof schema>, unknown, z.infer<typeof schema>>({
-    resolver: zodResolver(schema),
-    defaultValues: { target_step_sequence: '' },
-  });
-  return (
-    <form
-      className="form-stack hold-form"
-      onSubmit={handleSubmit((values) =>
-        mutation.mutate({ ...values, action: 'REWORK' })
-      )}
-    >
-      <Field
-        label="Return to Step"
-        error={errors.target_step_sequence?.message}
-      >
-        <Controller
-          control={control}
-          name="target_step_sequence"
-          render={({ field, fieldState }) => (
-            <SelectControl
-              aria-label="Return to Step"
-              aria-invalid={fieldState.invalid}
-              placeholder="Select an earlier step"
-              options={order.progress
-                .filter(
-                  (step) =>
-                    step.sequence_number < order.current_step.sequence_number
-                )
-                .map((step) => ({
-                  value: String(step.sequence_number),
-                  label: `${step.sequence_number}. ${step.name}`,
-                }))}
-              value={String(field.value)}
-              onValueChange={field.onChange}
-              onBlur={field.onBlur}
-              ref={field.ref}
-            />
-          )}
-        />
-      </Field>
-      <Field label="Rework Instruction" error={errors.rework_note?.message}>
-        <Textarea rows={2} {...register('rework_note')} />
-      </Field>
-      <FormError error={mutation.error} />
-      <div className="form-buttons">
-        <Button variant="outline" onClick={cancel}>
-          Cancel
-        </Button>
-        <Button variant="warning" type="submit" disabled={mutation.isPending}>
-          Confirm Rework
-        </Button>
-      </div>
-    </form>
-  );
-}
-
-interface ResolveHoldProps {
-  order: OrderDetail;
-}
-
-export function ResolveHold({ order }: ResolveHoldProps) {
-  const [rework, setRework] = useState(false);
-  const mutation = useResolveHoldMutation(order.order_code);
-  const execution = order.current_execution;
-  return (
-    <section className="action-panel hold-panel">
-      <h3>Resolve Quality Hold</h3>
-      <div className="notice warning">
-        <CirclePause size={17} />
-        {execution?.hold_reason} · Logged by {execution?.held_by_operator}
-      </div>
-      <p className="muted">
-        Station and reservations stay assigned while this order is on hold.
-      </p>
-      {rework ? (
-        <ReworkForm order={order} cancel={() => setRework(false)} />
-      ) : (
-        <div className="form-stack">
-          <FormError error={mutation.error} />
-          <div className="form-buttons">
-            <Button
-              onClick={() => mutation.mutate({ action: 'RESUME' })}
-              disabled={mutation.isPending}
-            >
-              Resume Current Step
-            </Button>
-            {order.current_step.sequence_number > 1 && (
-              <Button
-                variant="warning"
-                disabled={mutation.isPending}
-                onClick={() => setRework(true)}
-              >
-                Send Back to Rework
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
     </section>
   );
 }

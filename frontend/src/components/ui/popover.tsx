@@ -15,7 +15,12 @@ export function PopoverContent({
       <PopoverPrimitive.Content
         data-slot="popover-content"
         sideOffset={6}
-        className={cn('popover-content', className)}
+        className={cn(
+          'z-[30] max-w-[var(--radix-popover-content-available-width)]',
+          'max-h-[var(--radix-popover-content-available-height)] overflow-auto p-3 border border-line',
+          'rounded-lg bg-white text-ink [box-shadow:0_8px_20px_rgb(15_23_42_/_12%)]',
+          className
+        )}
         {...props}
       />
     </PopoverPrimitive.Portal>

@@ -5,6 +5,7 @@ import { Status, type Order } from '@/services/order/interface';
 import type { Pool } from '@/services/resource/interface';
 import type { Quantity, Unit } from '@/services/shared/interface';
 import { Button } from './button';
+import { cn } from '@/lib/utils';
 
 export const statusStyles: Record<Status, { label: string; tone: string }> = {
   [Status.QUEUED]: { label: 'Queued', tone: 'neutral' },
@@ -33,13 +34,32 @@ export function actionLabel(order: Order) {
   return 'View Audit';
 }
 
+const badgeTones: Record<string, string> = {
+  neutral: 'text-[#475569] bg-[#f1f5f9]',
+  red: 'badge-red text-danger bg-red-soft',
+  green: 'text-[#065f46] bg-green-soft',
+  blue: 'text-primary bg-[#dceffb]',
+  amber: 'text-warning bg-amber-soft',
+  violet: 'text-[#6d28d9] bg-[#f3e8ff]',
+};
+
 interface BadgeProps {
   children: React.ReactNode;
   tone?: string;
 }
 
 export function Badge({ children, tone = 'neutral' }: BadgeProps) {
-  return <span className={`badge badge-${tone}`}>{children}</span>;
+  return (
+    <span
+      className={cn(
+        'badge inline-flex w-[fit-content] items-center gap-[5px] rounded-[999px] py-0.5 px-2',
+        'whitespace-nowrap text-[11px] leading-[14px] font-[550]',
+        badgeTones[tone] ?? ''
+      )}
+    >
+      {children}
+    </span>
+  );
 }
 
 interface StatusBadgeProps {
@@ -88,7 +108,7 @@ export function Elapsed({ order }: ElapsedProps) {
     ? Math.max(0, now - Math.floor(Date.parse(timestamp) / 60000))
     : 0;
   return (
-    <span className="mono whitespace-nowrap">
+    <span className="font-mono whitespace-nowrap">
       {queued && 'Queue '}
       {now
         ? `${String(Math.floor(elapsed / 60)).padStart(2, '0')}h ${String(elapsed % 60).padStart(2, '0')}m`
@@ -105,7 +125,13 @@ interface PageHeadingProps {
 
 export function PageHeading({ title, subtitle, children }: PageHeadingProps) {
   return (
-    <div className="page-heading">
+    <div
+      className={cn(
+        'page-heading flex justify-between items-center gap-4',
+        '[&_p]:text-muted [&_p]:mt-1 [&>small]:self-end [&>small]:pb-0.5 mobile:flex-wrap mobile:items-start',
+        'mobile:gap-2'
+      )}
+    >
       <div>
         <h1>{title}</h1>
         <p>{subtitle}</p>
@@ -122,7 +148,10 @@ interface QueryMessageProps {
 
 export function QueryMessage({ error, retry }: QueryMessageProps) {
   return (
-    <div className="panel query-message" role={error ? 'alert' : 'status'}>
+    <div
+      className="bg-white border border-line rounded-lg min-w-[0] p-[22px] flex items-center gap-3 min-h-[76px] text-muted"
+      role={error ? 'alert' : 'status'}
+    >
       {error ? (
         <>
           {error.message}{' '}
@@ -149,7 +178,7 @@ export function AllocationBar({ pool }: AllocationBarProps) {
   ] as const;
   return (
     <div
-      className="allocation"
+      className="flex h-2.5 w-full rounded-lg overflow-hidden bg-[#f1f5f9] [&_span]:h-full"
       role="img"
       aria-label={segments
         .map(([key, quantity]) => `${amount(quantity, pool.unit)} ${key}`)
@@ -157,7 +186,13 @@ export function AllocationBar({ pool }: AllocationBarProps) {
     >
       {segments.map(([key, quantity]) => (
         <span
-          className={key}
+          className={
+            {
+              consumed: 'bg-primary',
+              reserved: 'bg-[#f59e0b]',
+              available: 'bg-[#059669]',
+            }[key]
+          }
           key={key}
           style={{
             width: `${pool.total_stock ? (Number(quantity) / Number(pool.total_stock)) * 100 : 0}%`,
@@ -170,17 +205,23 @@ export function AllocationBar({ pool }: AllocationBarProps) {
 
 export function AllocationLegend() {
   return (
-    <div className="allocation-legend">
+    <div
+      className={cn(
+        'flex flex-wrap justify-end items-center gap-[6px_16px] text-[#334155] text-[11px]',
+        '[&_span]:inline-flex [&_span]:items-center [&_span]:gap-1.5 [&_span]:whitespace-nowrap [&_i]:h-2.5',
+        '[&_i]:w-2.5 [&_i]:rounded-[3px] mobile:justify-start'
+      )}
+    >
       <span>
-        <i className="consumed" />
+        <i className="bg-primary" />
         Cumulative Consumed
       </span>
       <span>
-        <i className="reserved" />
+        <i className="bg-[#f59e0b]" />
         Reserved by Active Steps
       </span>
       <span>
-        <i className="available" />
+        <i className="bg-[#059669]" />
         Unreserved Available
       </span>
     </div>

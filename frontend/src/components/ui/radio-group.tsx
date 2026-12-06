@@ -23,10 +23,16 @@ export function RadioGroupItem({
   return (
     <RadioGroupPrimitive.Item
       data-slot="radio-group-item"
-      className={cn('ui-radio', className)}
+      className={cn(
+        'inline-grid place-items-center flex-none w-[17px] h-[17px] border border-[#94a3b8] bg-white',
+        'rounded-[50%]',
+        "[&[data-state='checked']]:text-white [&[data-state='checked']]:bg-primary",
+        "[&[data-state='checked']]:border-primary",
+        className
+      )}
       {...props}
     >
-      <RadioGroupPrimitive.Indicator className="ui-radio-dot" />
+      <RadioGroupPrimitive.Indicator className="w-1.5 h-1.5 rounded-[inherit] bg-white" />
     </RadioGroupPrimitive.Item>
   );
 }

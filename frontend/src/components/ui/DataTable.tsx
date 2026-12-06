@@ -12,11 +12,13 @@ import {
 } from '@tanstack/react-table';
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { Button } from './button';
+import { cn } from '@/lib/utils';
 
 interface DataTableProps<T> {
   data: T[];
   columns: ColumnDef<T>[];
   label: string;
+  tableClassName?: string;
   sorting?: SortingState;
   onSortingChange?: OnChangeFn<SortingState>;
   empty?: string;
@@ -28,6 +30,7 @@ export function DataTable<T>({
   data,
   columns,
   label,
+  tableClassName,
   sorting,
   onSortingChange,
   empty = 'No matching records.',
@@ -49,8 +52,15 @@ export function DataTable<T>({
   });
 
   return (
-    <div className="table-scroll">
-      <table aria-label={label}>
+    <div className="overflow-x-auto border border-line rounded-lg bg-white">
+      <table
+        aria-label={label}
+        className={cn(
+          '[&_td_.font-mono:not(.order-link)]:text-slate-700 [&_td_.font-mono:not(.order-link)]:text-[11px]',
+          '[&_td_.text-danger]:!text-danger',
+          tableClassName
+        )}
+      >
         <thead>
           {table.getHeaderGroups().map((group) => (
             <tr key={group.id}>
@@ -81,7 +91,7 @@ export function DataTable<T>({
                     {header.column.getCanSort() ? (
                       <button
                         type="button"
-                        className="sort-button"
+                        className="sort-button inline-flex gap-[5px] items-center [&_svg]:opacity-[0.55]"
                         onClick={header.column.getToggleSortingHandler()}
                       >
                         {title}
@@ -99,10 +109,7 @@ export function DataTable<T>({
         <tbody>
           {table.getRowModel().rows.length ? (
             table.getRowModel().rows.map((row) => (
-              <tr
-                key={row.id}
-                className={row.depth ? 'table-child-row' : undefined}
-              >
+              <tr key={row.id} className={cn(row.depth && 'table-child-row')}>
                 {row.getVisibleCells().map((cell) => (
                   <td key={cell.id}>
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -112,7 +119,10 @@ export function DataTable<T>({
             ))
           ) : (
             <tr>
-              <td colSpan={columns.length} className="empty">
+              <td
+                colSpan={columns.length}
+                className="[td&]:text-center [td&]:text-muted [td&]:p-6"
+              >
                 {empty}
               </td>
             </tr>
@@ -140,7 +150,7 @@ export function Pagination({
 }: PaginationProps) {
   if (pageCount <= 1) return null;
   return (
-    <div className="pagination">
+    <div className="flex items-center justify-end gap-2 text-muted text-[12px] mt-2.5 [&>span]:mr-[5px]">
       <span>
         {count} results · Page {page} of {pageCount}
       </span>

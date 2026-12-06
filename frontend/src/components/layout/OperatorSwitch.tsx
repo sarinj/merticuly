@@ -13,6 +13,7 @@ import {
   SelectItem,
   SelectTrigger,
 } from '@/components/ui/select';
+import { cn } from '@/lib/utils';
 
 const serverOperator = () => null;
 
@@ -45,18 +46,28 @@ export function OperatorSwitch() {
     .toUpperCase();
 
   return (
-    <div className="operator-picker">
+    <div className="mt-auto border-t border-line p-3 narrow:p-2 mobile:ml-auto mobile:mt-0 mobile:border-t-0 mobile:p-1">
       <Select value={String(operator.id)} onValueChange={selectOperator}>
         <SelectTrigger
-          className="operator-switch"
+          className="border-0 p-1 narrow:justify-center narrow:[&>svg]:hidden"
           aria-label={`Switch operator, current operator ${operator.name}`}
         >
-          <span className="operator-avatar" aria-hidden="true">
+          <span
+            className={cn(
+              'relative grid size-[34px] flex-none place-items-center !overflow-visible rounded-full bg-blue-soft',
+              'text-[11px] font-bold text-sky-800',
+              'after:absolute after:-bottom-px after:-right-px after:size-3 after:rounded-full after:border-2',
+              "after:border-white after:bg-emerald-600 after:content-['']"
+            )}
+            aria-hidden="true"
+          >
             {initials}
           </span>
-          <span className="operator-details">
-            <strong>{operator.name}</strong>
-            <small>{operator.role || operator.operator_code}</small>
+          <span className="flex-1 narrow:hidden">
+            <strong className="block truncate">{operator.name}</strong>
+            <small className="block truncate font-normal text-muted">
+              {operator.role || operator.operator_code}
+            </small>
           </span>
         </SelectTrigger>
         <SelectContent>

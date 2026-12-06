@@ -6,6 +6,7 @@ import { CalendarDays } from 'lucide-react';
 import { Button } from './button';
 import { Calendar } from './calendar';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
+import { cn } from '@/lib/utils';
 
 interface DatePickerProps {
   value: string;
@@ -34,7 +35,11 @@ export function DatePicker({
       <PopoverTrigger asChild>
         <Button
           variant="outline"
-          className="date-trigger"
+          className={cn(
+            'justify-between w-full px-3 text-[13px] font-medium whitespace-normal',
+            "[&>span]:font-mono [&[data-empty='true']]:text-muted [&>svg]:text-muted",
+            "[&[aria-invalid='true']]:border-danger"
+          )}
           aria-label={`${label}: ${display}`}
           aria-invalid={invalid}
           data-empty={!selected}
@@ -48,7 +53,7 @@ export function DatePicker({
       <PopoverContent
         ref={content}
         align="start"
-        className="date-picker-popover"
+        className="w-[var(--radix-popover-trigger-width)]"
         aria-label={label}
         onOpenAutoFocus={(event) => {
           const day = content.current?.querySelector<HTMLButtonElement>(
