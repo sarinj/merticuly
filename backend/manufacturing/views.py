@@ -2,11 +2,12 @@ from django.core.paginator import Paginator
 from django.db.models import Count, Exists, F, OuterRef, Q, TextField
 from django.db.models.functions import Cast
 from django.shortcuts import get_object_or_404
+from drf_spectacular.utils import OpenApiExample, extend_schema
 from rest_framework import serializers as fields
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import movements, selectors, serializers, services
+from . import api_schema, movements, selectors, serializers, services
 from .operators import current_operator, operator_data
 from .models import Implant, MaterialConsumptionLog, OCCUPIED, OrderStepExecution, Priority, Resource, ResourceCode, Status, User
 
@@ -51,6 +52,9 @@ def paginate(queryset, filters, transform):
 
 
 class OperatorDirectoryView(APIView):
+    @extend_schema(tags=["Operators"], summary="List active operators and the demo default", responses={
+        200: api_schema.OperatorDirectory, 400: api_schema.ErrorResponse,
+    })
     def get(self, request):
         return Response({
             "default": operator_data(current_operator()),
@@ -59,16 +63,21 @@ class OperatorDirectoryView(APIView):
 
 
 class DashboardView(APIView):
+    @extend_schema(tags=["Production"], summary="Get the dashboard summary", responses=api_schema.Dashboard)
     def get(self, request):
         return Response(selectors.dashboard())
 
 
 class PipelineView(APIView):
+    @extend_schema(tags=["Production"], summary="Get the pipeline, station availability, and alerts",
+                   responses=api_schema.Pipeline)
     def get(self, request):
         return Response(selectors.pipeline())
 
 
 class OrdersView(APIView):
+    @extend_schema(tags=["Orders"], operation_id="list_orders", summary="List and filter manufacturing orders", parameters=[OrderFilters],
+                   responses={200: api_schema.OrdersPage, 400: api_schema.ErrorResponse})
     def get(self, request):
         filters = validate(OrderFilters, request.query_params)
         queryset = selectors.order_queryset()
@@ -99,6 +108,9 @@ class OrdersView(APIView):
                        "dispatched": counts.get(Status.DISPATCHED, 0)},
         })
 
+    @extend_schema(tags=["Orders"], summary="Queue a new manufacturing order", parameters=[api_schema.OPERATOR_ID],
+                   request=serializers.CreateOrderSerializer,
+                   responses={201: api_schema.OrderDetail, 400: api_schema.ErrorResponse})
     def post(self, request):
         order = services.create_order(operator=current_operator(request), **validate(serializers.CreateOrderSerializer, request.data))
         return Response(detail_payload(order.order_code), status=201)
@@ -109,30 +121,61 @@ def detail_payload(order_code):
 
 
 class OrderView(APIView):
+    @extend_schema(tags=["Orders"], summary="Get an order and its audit timeline", parameters=[api_schema.ORDER_CODE],
+                   responses={200: api_schema.OrderDetail, 404: api_schema.ErrorResponse})
     def get(self, request, order_code):
         return Response(detail_payload(order_code))
 
 
+@extend_schema(tags=["Order actions"], parameters=[api_schema.ORDER_CODE, api_schema.OPERATOR_ID], responses={
+    200: api_schema.OrderDetail, 400: api_schema.ErrorResponse,
+    404: api_schema.ErrorResponse, 409: api_schema.ErrorResponse,
+})
 class OrderActionView(APIView):
-    action_name = ""
-
     def post(self, request, order_code):
-        serializer, service = {
-            "start-step": (serializers.StartStepSerializer, services.start_step),
-            "complete-step": (serializers.CompleteStepSerializer, services.complete_step),
-            "hold": (serializers.HoldSerializer, services.hold_order),
-            "resolve-hold": (serializers.ResolveHoldSerializer, services.resolve_hold),
-        }[self.action_name]
-        service(order_code, operator=current_operator(request), **validate(serializer, request.data))
+        self.service(order_code, operator=current_operator(request), **validate(self.serializer_class, request.data))
         return Response(detail_payload(order_code))
 
 
+@extend_schema(summary="Start a step and reserve its material")
+class StartStepView(OrderActionView):
+    serializer_class = serializers.StartStepSerializer
+    service = staticmethod(services.start_step)
+
+
+@extend_schema(summary="Record material use and advance the order",
+               description="Set qa_verified to true. Submit an empty consumptions array for digital or inspection stages.",
+               request={"application/json": serializers.CompleteStepSerializer},
+               examples=[OpenApiExample("Complete a digital or inspection step",
+                                        value={"qa_verified": True, "consumptions": []}, request_only=True)])
+class CompleteStepView(OrderActionView):
+    serializer_class = serializers.CompleteStepSerializer
+    service = staticmethod(services.complete_step)
+
+
+@extend_schema(summary="Place an order on quality hold")
+class HoldOrderView(OrderActionView):
+    serializer_class = serializers.HoldSerializer
+    service = staticmethod(services.hold_order)
+
+
+@extend_schema(summary="Resume an order or return it to rework",
+               description="For REWORK, supply target_step_sequence and rework_note.")
+class ResolveHoldView(OrderActionView):
+    serializer_class = serializers.ResolveHoldSerializer
+    service = staticmethod(services.resolve_hold)
+
+
 class AnalyticsView(APIView):
+    @extend_schema(tags=["Resources"], summary="Get material balances, lot inventory, and implant recipes",
+                   responses=api_schema.InventoryAnalytics)
     def get(self, request):
         return Response(selectors.analytics())
 
 
 class LedgerView(APIView):
+    @extend_schema(tags=["Resources"], summary="List material consumption by lot", parameters=[LedgerFilters],
+                   responses={200: api_schema.LedgerPage, 400: api_schema.ErrorResponse})
     def get(self, request):
         filters = validate(LedgerFilters, request.query_params)
         queryset = movements.annotated_consumptions().select_related("order", "step", "resource", "operator")
@@ -148,18 +191,30 @@ class LedgerView(APIView):
 
 
 class ReplenishView(APIView):
+    @extend_schema(tags=["Resources"], summary="Receive material stock", parameters=[api_schema.OPERATOR_ID],
+                   request=serializers.ReplenishSerializer, responses={
+                       201: api_schema.Pool, 400: api_schema.ErrorResponse, 404: api_schema.ErrorResponse,
+                   })
     def post(self, request):
         pool = services.replenish_stock(operator=current_operator(request), **validate(serializers.ReplenishSerializer, request.data))
         return Response(selectors.pool_data(pool), status=201)
 
 
 class StockMovementView(APIView):
+    @extend_schema(tags=["Resources"], summary="List stock receipts, adjustments, and consumption",
+                   parameters=[MovementFilters], responses={200: api_schema.StockMovementPage, 400: api_schema.ErrorResponse})
     def get(self, request):
         filters = validate(MovementFilters, request.query_params)
         return Response(paginate(movements.stock_movements(filters), filters, lambda row: row))
 
 
 class StockAdjustmentView(APIView):
+    @extend_schema(tags=["Resources"], summary="Correct a lot's unreserved count",
+                   description="Send the last observed unreserved balance as expected_unreserved. A stale balance returns 409.",
+                   parameters=[api_schema.OPERATOR_ID], request=serializers.StockAdjustmentSerializer, responses={
+                       201: api_schema.StockAdjustmentResult, 400: api_schema.ErrorResponse,
+                       404: api_schema.ErrorResponse, 409: api_schema.ErrorResponse,
+                   })
     def post(self, request):
         adjustment = services.adjust_stock(
             operator=current_operator(request), **validate(serializers.StockAdjustmentSerializer, request.data),

@@ -43,6 +43,10 @@ npm run dev
 
 Django reads `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, and `POSTGRES_PORT`. The defaults match Compose. Next.js uses `INTERNAL_API_URL` for server requests and `NEXT_PUBLIC_API_URL` for browser requests. Both default to `http://localhost:8000/api/v1/` during local development. Set the public URL before building. Update Django's `CORS_ALLOWED_ORIGINS` when serving the frontend from a different origin.
 
+## API documentation
+
+Use [Swagger UI](http://localhost:8000/api/docs/) to inspect requests and responses or try endpoints against the running API. Download the [OpenAPI schema](http://localhost:8000/api/schema/) for use in other tools.
+
 ## Use the demo
 
 1. Open **New Manufacturing Order** and enter an anonymized case reference, hospital code, implant category, due date, and priority. Review the estimated allocation for all five steps before submitting.
