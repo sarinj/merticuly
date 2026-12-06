@@ -20,7 +20,11 @@ const nav = [
   ['/resources', 'Resource & Inventory', 'resources', 17],
 ] as const;
 
-export function AppShell({children}: {children: React.ReactNode}) {
+interface AppShellProps {
+  children: React.ReactNode;
+}
+
+export function AppShell({ children }: AppShellProps) {
   const [client] = useState(makeQueryClient);
   const [create, setCreate] = useState(false);
   const [orderCode, setOrderCode] = useState<string | null>(null);
@@ -31,36 +35,83 @@ export function AppShell({children}: {children: React.ReactNode}) {
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const term = search.trim();
-    router.push(term ? `/orders?${new URLSearchParams({search: term})}` : '/orders');
+    router.push(
+      term ? `/orders?${new URLSearchParams({ search: term })}` : '/orders'
+    );
   }
 
-  return <QueryClientProvider client={client}>
-    <OrderOverlayContext.Provider value={setOrderCode}>
-      <div className="app-shell">
-        <aside className="rail">
-          <Link href="/" className="brand"><span className="brand-mark"><img src="/figma/mark.svg" width="20" height="20" alt="" /></span>
-            <span><strong>Meticuly</strong><small className="mono">MES</small></span></Link>
-          <nav aria-label="Primary navigation">{nav.map(([href, label, icon, size]) => <Link href={href} key={href}
-            aria-current={pathname === href ? 'page' : undefined}>
-            <span className="figma-icon nav-icon"><img src={`/figma/${icon}.svg`} width={size} height={size} alt="" /></span><span>{label}</span>
-          </Link>)}</nav>
-          <OperatorSwitch />
-        </aside>
-        <div className="workspace">
-          <header className="utility">
-            <form className="search-field" onSubmit={submitSearch}>
-              <span className="figma-icon"><img src="/figma/search.svg" width="14" height="14" alt="" /></span>
-              <Input type="search" aria-label="Global order search" placeholder="Search Order ID, Case Ref, or Lot…" maxLength={100}
-                value={search} onChange={event => setSearch(event.target.value)} />
-            </form>
-            <Button onClick={() => setCreate(true)}><span className="figma-icon"><img src="/figma/plus.svg" width="11" height="11" alt="" /></span>New Manufacturing Order</Button>
-          </header>
-          <main>{children}</main>
+  return (
+    <QueryClientProvider client={client}>
+      <OrderOverlayContext.Provider value={setOrderCode}>
+        <div className="app-shell">
+          <aside className="rail">
+            <Link href="/" className="brand">
+              <span className="brand-mark">
+                <img src="/figma/mark.svg" width="20" height="20" alt="" />
+              </span>
+              <span>
+                <strong>Meticuly</strong>
+                <small className="mono">MES</small>
+              </span>
+            </Link>
+            <nav aria-label="Primary navigation">
+              {nav.map(([href, label, icon, size]) => (
+                <Link
+                  href={href}
+                  key={href}
+                  aria-current={pathname === href ? 'page' : undefined}
+                >
+                  <span className="figma-icon nav-icon">
+                    <img
+                      src={`/figma/${icon}.svg`}
+                      width={size}
+                      height={size}
+                      alt=""
+                    />
+                  </span>
+                  <span>{label}</span>
+                </Link>
+              ))}
+            </nav>
+            <OperatorSwitch />
+          </aside>
+          <div className="workspace">
+            <header className="utility">
+              <form className="search-field" onSubmit={submitSearch}>
+                <span className="figma-icon">
+                  <img src="/figma/search.svg" width="14" height="14" alt="" />
+                </span>
+                <Input
+                  type="search"
+                  aria-label="Global order search"
+                  placeholder="Search Order ID, Case Ref, or Lot…"
+                  maxLength={100}
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </form>
+              <Button onClick={() => setCreate(true)}>
+                <span className="figma-icon">
+                  <img src="/figma/plus.svg" width="11" height="11" alt="" />
+                </span>
+                New Manufacturing Order
+              </Button>
+            </header>
+            <main>{children}</main>
+          </div>
         </div>
-      </div>
-      {create && <CreateOrderModal close={() => setCreate(false)} />}
-      {orderCode && <OrderTraceabilityDrawer key={orderCode} code={orderCode} close={() => setOrderCode(null)} />}
-    </OrderOverlayContext.Provider>
-    {process.env.NODE_ENV === 'development' && <ReactQueryDevtools initialIsOpen={false} />}
-  </QueryClientProvider>;
+        {create && <CreateOrderModal close={() => setCreate(false)} />}
+        {orderCode && (
+          <OrderTraceabilityDrawer
+            key={orderCode}
+            code={orderCode}
+            close={() => setOrderCode(null)}
+          />
+        )}
+      </OrderOverlayContext.Provider>
+      {process.env.NODE_ENV === 'development' && (
+        <ReactQueryDevtools initialIsOpen={false} />
+      )}
+    </QueryClientProvider>
+  );
 }

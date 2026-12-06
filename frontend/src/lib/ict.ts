@@ -9,7 +9,11 @@ const formatter = new Intl.DateTimeFormat('en-GB', {
 });
 
 export function ictTimestamp(value: string) {
-  const parts = Object.fromEntries(formatter.formatToParts(new Date(value)).map(part => [part.type, part.value]));
+  const parts = Object.fromEntries(
+    formatter
+      .formatToParts(new Date(value))
+      .map((part) => [part.type, part.value])
+  );
   return {
     date: `${parts.year}-${parts.month}-${parts.day}`,
     time: `${parts.hour}:${parts.minute}`,

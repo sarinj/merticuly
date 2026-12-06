@@ -14,10 +14,18 @@ export const implants = {
 export type Implant = keyof typeof implants;
 export type Quantity = number | string;
 export type Unit = 'g' | 'units';
-export const resourceCodes = ['TI_POWDER', 'PEEK_FILAMENT', 'STERILE_PACK', 'UDI_KIT'] as const;
-export type ResourceCode = typeof resourceCodes[number];
+export const resourceCodes = [
+  'TI_POWDER',
+  'PEEK_FILAMENT',
+  'STERILE_PACK',
+  'UDI_KIT',
+] as const;
+export type ResourceCode = (typeof resourceCodes)[number];
 export const materialShortNames: Record<ResourceCode, string> = {
-  TI_POWDER: 'Ti-6Al-4V', PEEK_FILAMENT: 'PEEK', STERILE_PACK: 'Sterile Pack', UDI_KIT: 'UDI Kit',
+  TI_POWDER: 'Ti-6Al-4V',
+  PEEK_FILAMENT: 'PEEK',
+  STERILE_PACK: 'Sterile Pack',
+  UDI_KIT: 'UDI Kit',
 };
 
 export interface Step {
@@ -64,7 +72,11 @@ export interface Requirement {
   unreserved_available: Quantity;
   deficit: Quantity;
   reserved_lots: Record<string, string>;
-  lot_options?: {lot_number: string; deductible_quantity: Quantity; unreserved_available: Quantity}[];
+  lot_options?: {
+    lot_number: string;
+    deductible_quantity: Quantity;
+    unreserved_available: Quantity;
+  }[];
 }
 export interface Execution {
   attempt_number: number;
@@ -93,8 +105,8 @@ export interface Order {
   current_execution: Execution | null;
 }
 export interface OrderDetail extends Order {
-  stations: {code: string; occupied: boolean; is_down: boolean}[];
-  progress: (Step & {status: Status | 'COMPLETED' | 'REWORKED' | null})[];
+  stations: { code: string; occupied: boolean; is_down: boolean }[];
+  progress: (Step & { status: Status | 'COMPLETED' | 'REWORKED' | null })[];
   audit_events: OrderAuditEvent[];
 }
 export interface OrderAuditEvent {
@@ -106,7 +118,12 @@ export interface OrderAuditEvent {
   operator_id: number | null;
   operator_name: string;
   station_code: string | null;
-  lots: {resource_code: ResourceCode; lot_number: string; quantity: Quantity; unit: Unit}[];
+  lots: {
+    resource_code: ResourceCode;
+    lot_number: string;
+    quantity: Quantity;
+    unit: Unit;
+  }[];
   resource_summary_badge: string;
   created_at: string;
 }
@@ -125,7 +142,10 @@ export interface Dashboard {
   on_schedule_count: number;
   overdue_count: number;
   stage_counts: number[];
-  active_reservations_summary: Pick<Pool, 'code' | 'name' | 'unit' | 'reserved_quantity' | 'unreserved_available'>[];
+  active_reservations_summary: Pick<
+    Pool,
+    'code' | 'name' | 'unit' | 'reserved_quantity' | 'unreserved_available'
+  >[];
   dispatched_count: number;
   udi_verified_count: number;
   steps: FloorStep[];
@@ -137,7 +157,10 @@ export interface Pipeline {
   resource_pools: Pool[];
   bottleneck_alerts: number[];
   hold_alerts: Order[];
-  deficit_forecasts: (Requirement & {order_code: string; step_sequence: number})[];
+  deficit_forecasts: (Requirement & {
+    order_code: string;
+    step_sequence: number;
+  })[];
 }
 export interface Page<T> {
   results: T[];
@@ -146,7 +169,12 @@ export interface Page<T> {
   page_count: number;
   page_size: number;
 }
-export type OrdersPage = Page<Order> & {facets: Record<'all' | 'in_progress' | 'hold' | 'queued' | 'dispatched', number>};
+export type OrdersPage = Page<Order> & {
+  facets: Record<
+    'all' | 'in_progress' | 'hold' | 'queued' | 'dispatched',
+    number
+  >;
+};
 export type Filters = Record<string, string | number>;
 export interface MaterialBalance {
   resource_code: ResourceCode;
@@ -163,7 +191,14 @@ export interface StepBreakdown {
 export interface Analytics {
   resource_pools: InventoryPool[];
   step_breakdown: StepBreakdown[];
-  recipe_matrix: Record<Implant, {step_sequence: number; resource_code: ResourceCode; baseline_quantity: Quantity}[]>;
+  recipe_matrix: Record<
+    Implant,
+    {
+      step_sequence: number;
+      resource_code: ResourceCode;
+      baseline_quantity: Quantity;
+    }[]
+  >;
 }
 export interface Operator {
   id: number;

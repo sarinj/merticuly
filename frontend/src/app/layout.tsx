@@ -6,9 +6,20 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'Meticuly MES',
-  description: 'Manufacturing orders, step reservations, inventory and traceability.',
+  description:
+    'Manufacturing orders, step reservations, inventory and traceability.',
 };
 
-export default function RootLayout({children}: Readonly<{children: React.ReactNode}>) {
-  return <html lang="en"><body><AppShell>{children}</AppShell></body></html>;
+interface RootLayoutProps {
+  readonly children: React.ReactNode;
+}
+
+export default function RootLayout({ children }: RootLayoutProps) {
+  return (
+    <html lang="en">
+      <body>
+        <AppShell>{children}</AppShell>
+      </body>
+    </html>
+  );
 }
