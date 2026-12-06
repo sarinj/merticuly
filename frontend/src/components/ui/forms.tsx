@@ -1,7 +1,7 @@
 'use client';
 
 import { useId } from 'react';
-import { ApiError } from '@/lib/api/axios-client';
+import { ApiError } from '@/services/shared/axiosClient';
 
 function messages(value: unknown, path = ''): string[] {
   if (typeof value === 'string') return [path ? `${path}: ${value}` : value];

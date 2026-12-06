@@ -5,17 +5,14 @@ import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowRight, CirclePause, LockKeyhole, Plus, X } from 'lucide-react';
 import type { z } from 'zod';
-import {
-  materialShortNames,
-  type OrderDetail,
-  type Requirement,
-} from '@/lib/api/types';
+import { materialShortNames } from '@/services/resource/interface';
+import type { OrderDetail, Requirement } from '@/services/order/interface';
 import {
   useCompleteStep,
   useHoldOrder,
   useResolveHold,
   useStartStep,
-} from '@/lib/hooks/use-mes-mutations';
+} from '@/hooks/useMesMutations';
 import {
   completeStepSchema,
   holdOrderSchema,
@@ -42,7 +39,7 @@ export function StartStep({ order }: StartStepProps) {
     handleSubmit,
     control,
     formState: { errors },
-  } = useForm({
+  } = useForm<z.infer<typeof startStepSchema>>({
     resolver: zodResolver(startStepSchema),
     defaultValues: { station_code: available[0]?.code ?? '' },
   });
@@ -148,7 +145,7 @@ function HoldForm({ code, cancel }: HoldFormProps) {
     register,
     handleSubmit,
     formState: { errors },
-  } = useForm<z.input<typeof holdOrderSchema>>({
+  } = useForm<z.infer<typeof holdOrderSchema>>({
     resolver: zodResolver(holdOrderSchema),
   });
   return (
@@ -194,7 +191,7 @@ export function CompleteStep({ order, requirements }: CompleteStepProps) {
   } = useForm<
     z.input<typeof completeStepSchema>,
     unknown,
-    z.output<typeof completeStepSchema>
+    z.infer<typeof completeStepSchema>
   >({
     resolver: zodResolver(completeStepSchema),
     defaultValues: {
@@ -426,7 +423,7 @@ function ReworkForm({ order, cancel }: ReworkFormProps) {
     handleSubmit,
     control,
     formState: { errors },
-  } = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
+  } = useForm<z.input<typeof schema>, unknown, z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: { target_step_sequence: '' },
   });

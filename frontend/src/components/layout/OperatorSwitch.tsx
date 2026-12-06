@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useSyncExternalStore } from 'react';
-import { useOperatorDirectory } from '@/lib/hooks/use-mes-queries';
+import { useOperatorDirectoryQuery } from '@/hooks/useOperatorDirectoryQuery';
 import {
   readOperator,
   selectOperator,
@@ -17,7 +17,7 @@ import {
 const serverOperator = () => null;
 
 export function OperatorSwitch() {
-  const directory = useOperatorDirectory().data;
+  const directory = useOperatorDirectoryQuery().data;
   const selected = useSyncExternalStore(
     subscribeOperator,
     readOperator,

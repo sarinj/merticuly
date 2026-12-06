@@ -3,13 +3,15 @@
 import { BadgeCheck } from 'lucide-react';
 import {
   materialShortNames,
+  type ResourceCode,
+} from '@/services/resource/interface';
+import {
   Status,
   type OrderAuditEvent,
   type OrderDetail,
-  type ResourceCode,
-  type Unit,
-} from '@/lib/api/types';
-import { useOrderDetail } from '@/lib/hooks/use-mes-queries';
+} from '@/services/order/interface';
+import type { Unit } from '@/services/shared/interface';
+import { useOrderDetailQuery } from '@/hooks/useOrderDetailQuery';
 import { Overlay } from '@/components/ui/dialog';
 import { ictTimestamp } from '@/lib/ict';
 import { amount, Badge, QueryMessage, StatusBadge } from '@/components/ui/mes';
@@ -255,7 +257,7 @@ export function OrderTraceabilityDrawer({
   code,
   close,
 }: OrderTraceabilityDrawerProps) {
-  const query = useOrderDetail(code);
+  const query = useOrderDetailQuery(code);
   const order = query.data;
   return (
     <Overlay

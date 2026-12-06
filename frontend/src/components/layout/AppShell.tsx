@@ -5,12 +5,12 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
-import { makeQueryClient } from '@/lib/api/query-client';
+import { makeQueryClient } from '@/services/shared/queryClient';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { OperatorSwitch } from './OperatorSwitch';
 import { CreateOrderModal } from './CreateOrderModal';
-import { OrderOverlayContext } from './order-overlay';
+import { OrderOverlayContext } from '@/hooks/useOpenOrder';
 import { OrderTraceabilityDrawer } from '@/components/drawer/OrderTraceabilityDrawer';
 
 const nav = [

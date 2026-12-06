@@ -1,13 +1,9 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import {
-  Status,
-  type Order,
-  type Pool,
-  type Quantity,
-  type Unit,
-} from '@/lib/api/types';
+import { Status, type Order } from '@/services/order/interface';
+import type { Pool } from '@/services/resource/interface';
+import type { Quantity, Unit } from '@/services/shared/interface';
 import { Button } from './button';
 
 export const statusStyles: Record<Status, { label: string; tone: string }> = {

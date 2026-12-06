@@ -4,16 +4,15 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CircleCheck, CirclePlus, TriangleAlert } from 'lucide-react';
 import type { z } from 'zod';
+import { implants, type Implant } from '@/services/order/interface';
 import {
-  implants,
   materialShortNames,
   type Analytics,
-  type Implant,
   type Pool,
   type ResourceCode,
-} from '@/lib/api/types';
-import { useResourceAnalytics } from '@/lib/hooks/use-mes-queries';
-import { useCreateOrder } from '@/lib/hooks/use-mes-mutations';
+} from '@/services/resource/interface';
+import { useResourceAnalyticsQuery } from '@/hooks/useResourceAnalyticsQuery';
+import { useCreateOrder } from '@/hooks/useMesMutations';
 import { createOrderSchema } from '@/lib/schemas/mes-schemas';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -118,14 +117,14 @@ interface CreateOrderModalProps {
 }
 
 export function CreateOrderModal({ close }: CreateOrderModalProps) {
-  const analytics = useResourceAnalytics();
+  const analytics = useResourceAnalyticsQuery();
   const mutation = useCreateOrder();
   const {
     register,
     handleSubmit,
     control,
     formState: { errors },
-  } = useForm({
+  } = useForm<z.infer<typeof createOrderSchema>>({
     resolver: zodResolver(createOrderSchema),
     defaultValues: {
       case_reference: '',
@@ -133,7 +132,7 @@ export function CreateOrderModal({ close }: CreateOrderModalProps) {
       implant_category: 'CRANIAL_TI',
       target_delivery_date: '',
       priority: 'STANDARD',
-    } satisfies z.input<typeof createOrderSchema>,
+    },
   });
   const implant = useWatch({ control, name: 'implant_category' });
   const caseReference = useWatch({ control, name: 'case_reference' });

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { resourceCodes } from '@/lib/api/types';
+import { resourceCodes } from '@/services/resource/interface';
 
 const quantity = z
   .union([z.number(), z.string().trim().min(1, 'Enter a quantity')])
