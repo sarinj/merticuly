@@ -1,10 +1,11 @@
 import { useEffect, useEffectEvent } from 'react';
-import { useFieldArray, useForm, useWatch } from 'react-hook-form';
+import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Badge } from '@/components/ui/mes';
 import { Button } from '@/components/ui/button';
 import { FormError } from '@/components/ui/forms';
+import { SelectControl } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { ApiError } from '@/services/shared/axiosClient';
 import {
@@ -16,7 +17,7 @@ import { useSettingsMutation } from '@/services/settings/query/useSettingsMutati
 import { saveRecipe } from '@/services/settings/settingsApi';
 import { quantity } from '@/features/resources/components/quantitySchema';
 import { SettingsIcon } from './SettingsIcon';
-import { panelClass, selectClass } from './SettingsControls';
+import { panelClass } from './SettingsControls';
 import { PieceStatus, recipeCounts, recipeFields } from './RecipeSummary';
 
 const schema = z.object({
@@ -35,6 +36,13 @@ const schema = z.object({
 });
 
 export type RecipeDraft = z.input<typeof schema>;
+
+const recipeSelectClass =
+  'h-[30px] min-h-0 bg-surface px-2 py-1 text-xs font-normal';
+const timingOptions = [
+  { value: MaterialTiming.START, label: 'On Step Start' },
+  { value: MaterialTiming.COMPLETE, label: 'On Step Complete' },
+];
 
 interface RecipeEditorProps {
   retained?: RecipeDraft;
@@ -164,28 +172,20 @@ export function RecipeEditor({
           </p>
         </div>
         <div className="flex flex-wrap gap-1">
-          <select
-            className={cn(selectClass, 'h-7 w-[203px] font-semibold')}
+          <SelectControl
+            className={cn(recipeSelectClass, 'h-7 w-[203px] font-semibold')}
             aria-label="Copy recipe from another implant piece"
+            placeholder="Copy from…"
             value=""
-            onChange={(event) => {
-              const source = data.pieces.find(
-                (item) => item.code === event.target.value
-              );
+            disabled={mutation.isPending || data.pieces.length < 2}
+            options={data.pieces
+              .filter((item) => item.code !== piece.code)
+              .map((item) => ({ value: item.code, label: item.name }))}
+            onValueChange={(code) => {
+              const source = data.pieces.find((item) => item.code === code);
               if (source) replace(recipeFields(source.recipe, data.pools));
             }}
-          >
-            <option value="" disabled>
-              Copy from…
-            </option>
-            {data.pieces
-              .filter((item) => item.code !== piece.code)
-              .map((item) => (
-                <option key={item.code} value={item.code}>
-                  {item.name}
-                </option>
-              ))}
-          </select>
+          />
           <Button
             type="submit"
             size="small"
@@ -265,7 +265,7 @@ export function RecipeEditor({
               </header>
               {indices.length ? (
                 <div className="grid gap-1 p-2">
-                  {indices.map((i) => {
+                  {indices.map((i, position) => {
                     const row = draft[i] ?? fields[i];
                     const unit = pools.get(row.resource_code)?.unit;
                     const error = errors.rows?.[i]?.baseline_quantity?.message;
@@ -274,36 +274,44 @@ export function RecipeEditor({
                         key={fields[i].id}
                         className="grid grid-cols-[minmax(0,1.255fr)_minmax(0,1fr)_minmax(78px,.49fr)_minmax(32px,.236fr)] items-center gap-1 compact:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_82px_32px] mobile:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
                       >
-                        <select
-                          aria-label={`Step ${seq} material ${indices.indexOf(i) + 1}`}
-                          className={selectClass}
-                          {...register(`rows.${i}.resource_code`)}
-                        >
-                          {data.pools.map((pool) => (
-                            <option
-                              key={pool.code}
-                              value={pool.code}
-                              disabled={
-                                pool.code !== row.resource_code &&
-                                used.has(pool.code)
-                              }
-                            >
-                              {pool.name} ({pool.unit})
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          aria-label={`Timing for ${pools.get(row.resource_code)?.name}`}
-                          className={selectClass}
-                          {...register(`rows.${i}.timing`)}
-                        >
-                          <option value={MaterialTiming.START}>
-                            On Step Start
-                          </option>
-                          <option value={MaterialTiming.COMPLETE}>
-                            On Step Complete
-                          </option>
-                        </select>
+                        <Controller
+                          control={control}
+                          name={`rows.${i}.resource_code`}
+                          render={({ field }) => (
+                            <SelectControl
+                              aria-label={`Step ${seq} material ${position + 1}`}
+                              className={recipeSelectClass}
+                              options={data.pools.map((pool) => ({
+                                value: pool.code,
+                                label: `${pool.name} (${pool.unit})`,
+                                disabled:
+                                  pool.code !== field.value &&
+                                  used.has(pool.code),
+                              }))}
+                              value={field.value}
+                              onValueChange={field.onChange}
+                              onBlur={field.onBlur}
+                              ref={field.ref}
+                              disabled={mutation.isPending}
+                            />
+                          )}
+                        />
+                        <Controller
+                          control={control}
+                          name={`rows.${i}.timing`}
+                          render={({ field }) => (
+                            <SelectControl
+                              aria-label={`Timing for ${pools.get(row.resource_code)?.name}`}
+                              className={recipeSelectClass}
+                              options={timingOptions}
+                              value={field.value}
+                              onValueChange={field.onChange}
+                              onBlur={field.onBlur}
+                              ref={field.ref}
+                              disabled={mutation.isPending}
+                            />
+                          )}
+                        />
                         <label className="flex min-w-0 items-center gap-1 font-mono text-xs">
                           <input
                             type="number"

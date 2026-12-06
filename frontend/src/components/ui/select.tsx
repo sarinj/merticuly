@@ -105,6 +105,7 @@ interface SelectControlProps extends Pick<
   value: string;
   onValueChange: (value: string) => void;
   placeholder?: string;
+  disabled?: boolean;
 }
 
 export function SelectControl({
@@ -112,10 +113,11 @@ export function SelectControl({
   value,
   onValueChange,
   placeholder,
+  disabled,
   ...props
 }: SelectControlProps) {
   return (
-    <Select value={value} onValueChange={onValueChange}>
+    <Select value={value} onValueChange={onValueChange} disabled={disabled}>
       <SelectTrigger {...props}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>

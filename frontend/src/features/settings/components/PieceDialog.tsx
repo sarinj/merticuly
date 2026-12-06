@@ -1,17 +1,17 @@
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Field } from '@/components/ui/forms';
 import { Input } from '@/components/ui/input';
+import { SelectControl } from '@/components/ui/select';
 import type { ImplantPiece } from '@/services/settings/interface';
 import { useSettingsMutation } from '@/services/settings/query/useSettingsMutation';
 import { savePiece } from '@/services/settings/settingsApi';
-import { cn } from '@/lib/utils';
-import { selectClass } from './SettingsControls';
 import {
   SettingsDialog,
   DialogFooter,
   dialogFormClass,
+  dialogSelectClass,
 } from './SettingsDialog';
 
 const schema = z.object({
@@ -27,6 +27,7 @@ export function PieceDialog({ item, close, saved }: PieceDialogProps) {
   const mutation = useSettingsMutation(savePiece);
   const {
     register,
+    control,
     handleSubmit,
     formState: { errors },
   } = useForm<z.infer<typeof schema>>({
@@ -61,13 +62,24 @@ export function PieceDialog({ item, close, saved }: PieceDialogProps) {
           />
         </Field>
         <Field label="Status *">
-          <select
-            className={cn(selectClass, 'h-[38px] bg-white')}
-            {...register('status')}
-          >
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-          </select>
+          <Controller
+            control={control}
+            name="status"
+            render={({ field }) => (
+              <SelectControl
+                aria-label="Status"
+                className={dialogSelectClass}
+                options={[
+                  { value: 'active', label: 'Active' },
+                  { value: 'inactive', label: 'Inactive' },
+                ]}
+                value={field.value}
+                onValueChange={field.onChange}
+                onBlur={field.onBlur}
+                ref={field.ref}
+              />
+            )}
+          />
         </Field>
         <DialogFooter
           close={close}

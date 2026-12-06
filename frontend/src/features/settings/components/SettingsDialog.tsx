@@ -77,4 +77,6 @@ export function DialogFooter({
   );
 }
 export const dialogFormClass =
-  'grid gap-4 p-6 [&_.field_label]:leading-4 [&_.field_label]:tracking-[0.2px] [&_.field_input]:h-[38px] [&_.field_input]:!px-4 [&_.field_input:not([type=number])]:!font-sans [&_.field_input:not([type=number])]:!font-normal [&_select]:px-4 [&_select]:text-sm [&_select]:font-normal';
+  'grid gap-4 p-6 [&_.field_label]:leading-4 [&_.field_label]:tracking-[0.2px] [&_.field_input]:h-[38px] [&_.field_input]:!px-4 [&_.field_input:not([type=number])]:!font-sans [&_.field_input:not([type=number])]:!font-normal';
+
+export const dialogSelectClass = 'h-[38px] px-4 text-sm font-normal';

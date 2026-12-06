@@ -1,19 +1,19 @@
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Field } from '@/components/ui/forms';
 import { Input } from '@/components/ui/input';
-import { cn } from '@/lib/utils';
+import { SelectControl } from '@/components/ui/select';
 import { quantity } from '@/features/resources/components/quantitySchema';
 import type { MaterialPool } from '@/services/settings/interface';
 import { useSettingsMutation } from '@/services/settings/query/useSettingsMutation';
 import { savePool } from '@/services/settings/settingsApi';
 import { inputQuantity } from './RecipeSummary';
-import { selectClass } from './SettingsControls';
 import {
   SettingsDialog,
   DialogFooter,
   dialogFormClass,
+  dialogSelectClass,
 } from './SettingsDialog';
 
 const schema = z
@@ -35,6 +35,7 @@ export function PoolDialog({ item, close }: PoolDialogProps) {
   const mutation = useSettingsMutation(savePool);
   const {
     register,
+    control,
     handleSubmit,
     formState: { errors },
   } = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
@@ -67,13 +68,24 @@ export function PoolDialog({ item, close }: PoolDialogProps) {
         </Field>
         <div className="grid grid-cols-2 gap-2">
           <Field label="Unit of Measure *">
-            <select
-              className={cn(selectClass, 'h-[38px] bg-white')}
-              {...register('unit')}
-            >
-              <option value="g">grams (g)</option>
-              <option value="units">units</option>
-            </select>
+            <Controller
+              control={control}
+              name="unit"
+              render={({ field }) => (
+                <SelectControl
+                  aria-label="Unit of Measure"
+                  className={dialogSelectClass}
+                  options={[
+                    { value: 'g', label: 'grams (g)' },
+                    { value: 'units', label: 'units' },
+                  ]}
+                  value={field.value}
+                  onValueChange={field.onChange}
+                  onBlur={field.onBlur}
+                  ref={field.ref}
+                />
+              )}
+            />
           </Field>
           <Field
             label="Low Stock Threshold *"
