@@ -44,6 +44,8 @@ test('a PEEK order advances through five stages and posts actual quantities by l
 
   await startStage('1. CAD');
   await verify.click();
+  await drawer.getByRole('combobox', { name: 'Available Station' }).click();
+  await page.getByRole('option', { name: 'EOS M290 #02 (Available)' }).click();
   await startStage('2. 3D Print');
   const filament = drawer.getByRole('spinbutton', {
     name: 'Quantity for lot 1 (g)',
@@ -51,6 +53,13 @@ test('a PEEK order advances through five stages and posts actual quantities by l
   await expect(filament).toHaveValue('38');
   await filament.fill('37.5');
   await consume.click();
+  const consumedFilament = drawer
+    .getByRole('table', { name: 'Material consumed', exact: true })
+    .getByRole('row')
+    .filter({ hasText: 'LOT-PK-26044B' });
+  await expect(
+    consumedFilament.getByRole('cell', { name: '37.5g', exact: true })
+  ).toBeVisible();
   await startStage('3. Sterilize');
   await consume.click();
   await startStage('4. QC');
