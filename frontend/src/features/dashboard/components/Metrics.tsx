@@ -1,5 +1,6 @@
 import { Archive, BadgeCheck, Workflow } from 'lucide-react';
 import type { Dashboard } from '@/services/dashboard/interface';
+import { materialShortName } from '@/services/resource/interface';
 import { amount, Badge } from '@/components/ui/mes';
 import { cn } from '@/lib/utils';
 
@@ -10,23 +11,18 @@ interface MetricsProps {
 export function Metrics({ data }: MetricsProps) {
   const pools = data.active_reservations_summary;
   const rawMaterials = pools.filter((pool) => pool.unit === 'g');
-  const rawSummary = rawMaterials
-    .filter((pool) => Number(pool.reserved_quantity) > 0)
-    .map(
-      (pool) =>
-        `${amount(pool.reserved_quantity, pool.unit)} ${pool.code === 'TI_POWDER' ? 'Ti' : 'PEEK'}`
-    );
-  const kits = pools
-    .filter((pool) => pool.unit === 'units')
-    .reduce((total, pool) => total + Number(pool.reserved_quantity), 0);
-  const reservationSummary = [
-    ...rawSummary,
-    `${kits} ${kits === 1 ? 'Kit' : 'Kits'}`,
-  ].join(' · ');
+  const reservationSummary =
+    pools
+      .filter((pool) => Number(pool.reserved_quantity) > 0)
+      .map(
+        (pool) =>
+          `${amount(pool.reserved_quantity, pool.unit)} ${materialShortName(pool.name)}`
+      )
+      .join(' · ') || 'None';
   const availability = rawMaterials
     .map(
       (pool) =>
-        `${amount(pool.unreserved_available, pool.unit)} ${pool.code === 'TI_POWDER' ? 'Ti Unreserved' : 'PEEK Avail'}`
+        `${amount(pool.unreserved_available, pool.unit)} ${materialShortName(pool.name)} available`
     )
     .join(' · ');
   const largestStage = Math.max(...data.stage_counts, 1);

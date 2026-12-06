@@ -121,3 +121,38 @@ def test_pool_thresholds_and_history_guards():
     spare = f"{SETTINGS}pools/{added.data['code']}/"
     assert client.patch(spare, {**values, "unit": "units", "low_stock_threshold": "1.5"}, format="json").status_code == 400
     assert client.delete(spare).status_code == 204
+
+
+def test_long_material_names_fit_the_audit_trail():
+    client = APIClient()
+    piece = client.post(SETTINGS + "pieces/", {"name": "Large recipe", "is_active": True}, format="json").data["code"]
+    rows = [{"step_sequence": 5, "resource_code": UDI, "baseline_quantity": 1, "timing": "COMPLETE"}]
+    actuals = []
+    for i in range(3):
+        code = client.post(SETTINGS + "pools/", {"name": f"{i} " + "A" * 78, "unit": "g",
+                                                 "low_stock_threshold": 0}, format="json").data["code"]
+        assert client.post("/api/v1/resources/replenish/", {"resource_code": code, "lot_number": f"LOT-{i}",
+                           "quantity_added": 1}, format="json").status_code == 201
+        rows.append({"step_sequence": 1, "resource_code": code, "baseline_quantity": 1, "timing": "START"})
+        actuals.append({"resource_code": code, "actual_quantity": 1})
+    assert client.patch(f"{SETTINGS}pieces/{piece}/recipe/", {"revision": 1, "rows": rows}, format="json").status_code == 200
+    created = client.post(ORDERS, {**intake(), "implant_category": piece}, format="json")
+    path = f"{ORDERS}{created.data['order_code']}/"
+    assert start_cad(client, path).status_code == 200
+    advanced = client.post(path + "complete-step/", {"qa_verified": True, "consumptions": actuals}, format="json")
+    assert advanced.status_code == 200
+    assert len(advanced.data["audit_events"][-1]["resource_summary_badge"]) > 240
+
+
+def test_step_with_no_stations_remains_visible_as_blocked():
+    client = APIClient()
+    stations = [s for s in client.get(SETTINGS).data["stations"] if s["step_sequence"] == 1]
+    for station in stations:
+        if station["assignment"]:
+            path = f"{ORDERS}{station['assignment']['order_code']}/"
+            execution = client.get(path).data["current_execution"]["id"]
+            assert client.post(path + "return-to-queue/", {"execution_id": execution, "reason": "Release station",
+                               "work_not_started": True}, format="json").status_code == 200
+        assert client.delete(f"{SETTINGS}stations/{station['id']}/").status_code == 204
+    step = client.get("/api/v1/pipeline/").data["steps"][0]
+    assert step["max_concurrent_capacity"] == 0 and step["is_bottleneck"]

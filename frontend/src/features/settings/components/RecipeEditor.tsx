@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -34,7 +34,11 @@ const schema = z.object({
   ),
 });
 
+export type RecipeDraft = z.input<typeof schema>;
+
 interface RecipeEditorProps {
+  retained?: RecipeDraft;
+  remember: (code: string, draft?: RecipeDraft) => void;
   data: Configuration;
   piece: ImplantPiece;
   edit: () => void;
@@ -43,6 +47,8 @@ interface RecipeEditorProps {
 }
 
 export function RecipeEditor({
+  retained,
+  remember,
   data,
   piece,
   edit,
@@ -60,7 +66,7 @@ export function RecipeEditor({
     formState: { errors, isDirty },
   } = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
     resolver: zodResolver(schema),
-    defaultValues: {
+    defaultValues: retained ?? {
       revision: piece.revision,
       rows: recipeFields(piece.recipe, data.pools),
     },
@@ -73,8 +79,14 @@ export function RecipeEditor({
   } = useFieldArray({ control, name: 'rows' });
   const draft = useWatch({ control, name: 'rows' });
   const counts = recipeCounts(draft);
+  const rememberOnLeave = useEffectEvent(() => {
+    if (isDirty) remember(piece.code, getValues());
+  });
+  useEffect(() => () => rememberOnLeave(), []);
+
   const pools = new Map(data.pools.map((pool) => [pool.code, pool]));
   const reload = () => {
+    remember(piece.code);
     reset({
       revision: piece.revision,
       rows: recipeFields(piece.recipe, data.pools),
@@ -82,13 +94,21 @@ export function RecipeEditor({
     mutation.reset();
   };
   useEffect(() => {
-    if (!isDirty && getValues('revision') !== piece.revision) {
+    if (!retained && !isDirty && getValues('revision') !== piece.revision) {
       reset({
         revision: piece.revision,
         rows: recipeFields(piece.recipe, data.pools),
       });
     }
-  }, [isDirty, reset, getValues, piece.revision, piece.recipe, data.pools]);
+  }, [
+    retained,
+    isDirty,
+    reset,
+    getValues,
+    piece.revision,
+    piece.recipe,
+    data.pools,
+  ]);
   const submit = handleSubmit(({ rows, revision }) => {
     for (const [i, row] of rows.entries()) {
       if (
@@ -105,6 +125,7 @@ export function RecipeEditor({
       { code: piece.code, revision, rows },
       {
         onSuccess: (result) => {
+          remember(piece.code);
           reset({
             revision: result.revision,
             rows: recipeFields(rows, data.pools),
@@ -175,6 +196,15 @@ export function RecipeEditor({
             Save Recipe
           </Button>
         </div>
+        {piece.is_active &&
+          !draft.some(
+            (row) => row.step_sequence === 5 && row.resource_code === 'UDI_KIT'
+          ) && (
+            <p className="text-xs text-muted">
+              Add a UDI kit to step 5 and save the recipe to make this piece
+              available for new orders.
+            </p>
+          )}
         <FormError error={mutation.error} />
         {mutation.error instanceof ApiError &&
           mutation.error.code === 'stale_recipe' && (

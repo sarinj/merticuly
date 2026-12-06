@@ -58,7 +58,7 @@ export function CapacityStrip({ steps }: CapacityStripProps) {
                     hasHold && 'bg-amber-500'
                   )}
                   style={{
-                    width: `${(occupied / step.max_concurrent_capacity) * 100}%`,
+                    width: `${step.max_concurrent_capacity ? (occupied / step.max_concurrent_capacity) * 100 : 0}%`,
                   }}
                 />
               </div>

@@ -51,6 +51,7 @@ class Migration(migrations.Migration):
             condition=models.Q(category="RAW_BIOMATERIAL", unit="g")
             | models.Q(category__in=["STERILE_CONSUMABLE", "PACKAGING_KIT"], unit="units"),
             name="physical_resource_category_unit")),
+        migrations.AlterField("orderauditevent", "resource_summary_badge", models.TextField(blank=True)),
         migrations.RemoveConstraint("workingstep", "positive_step_capacity"),
         migrations.AddConstraint("workingstep", models.CheckConstraint(
             condition=models.Q(max_concurrent_capacity__gte=0), name="nonnegative_step_capacity")),

@@ -118,7 +118,7 @@ class OrderAuditEvent(models.Model):
     operator_code_snapshot = models.CharField(max_length=32, blank=True)
     title = models.CharField(max_length=100)
     detail = models.TextField()
-    resource_summary_badge = models.CharField(max_length=240, blank=True)
+    resource_summary_badge = models.TextField(blank=True)
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
 
     class Meta:

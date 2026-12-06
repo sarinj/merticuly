@@ -50,6 +50,11 @@ test('configure a pool and station, then copy, customize, and save an implant re
   await cad
     .getByLabel('Timing for Settings test powder')
     .selectOption('COMPLETE');
+  await page.getByRole('tab', { name: 'Material Pools' }).click();
+  await page.getByRole('tab', { name: /Implant Recipes/ }).click();
+  await expect(cad.getByLabel('Quantity for Settings test powder')).toHaveValue(
+    '2.5'
+  );
   await page.getByRole('button', { name: 'Save Recipe' }).click();
   await expect(page.getByRole('status')).toHaveText(
     'Saved step recipe for Settings test implant'

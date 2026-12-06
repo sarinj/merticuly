@@ -1,3 +1,5 @@
+import type { ApiGet } from '@/services/shared/interface';
+import type { Configuration } from './interface';
 import {
   deleteAsOperator,
   patchAsOperator,
@@ -70,3 +72,6 @@ export const deleteSetting = ({
   collection: 'pieces' | 'stations' | 'pools';
   key: string | number;
 }) => deleteAsOperator(`settings/${collection}/${key}/`);
+
+export const getSettings = (get: ApiGet, signal: AbortSignal) =>
+  get<Configuration>('settings/', { signal });

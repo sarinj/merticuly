@@ -5,9 +5,11 @@ import type {
   ImplantPiece,
 } from '@/services/settings/interface';
 import { panelClass } from './SettingsControls';
-import { RecipeEditor } from './RecipeEditor';
+import { RecipeEditor, type RecipeDraft } from './RecipeEditor';
 
 interface ImplantRecipesProps {
+  drafts: Record<string, RecipeDraft | undefined>;
+  remember: (code: string, draft?: RecipeDraft) => void;
   data: Configuration;
   selected?: string;
   select: (code: string) => void;
@@ -16,6 +18,8 @@ interface ImplantRecipesProps {
   saved: (text: string) => void;
 }
 export function ImplantRecipes({
+  drafts,
+  remember,
   data,
   selected,
   select,
@@ -71,6 +75,8 @@ export function ImplantRecipes({
         <RecipeEditor
           key={piece.code}
           piece={piece}
+          retained={drafts[piece.code]}
+          remember={remember}
           data={data}
           edit={() => edit(piece)}
           remove={() => remove(piece)}

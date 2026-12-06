@@ -107,7 +107,7 @@ export function PipelineOrder({
                   row.reserved_quantity ?? row.baseline_quantity,
                   row.unit
                 )}{' '}
-            {row.resource_code === 'TI_POWDER' && Number(row.deficit) > 0
+            {row.name === 'Ti-6Al-4V Powder' && Number(row.deficit) > 0
               ? 'Ti'
               : materialShortName(row.name)}
             {!queued &&

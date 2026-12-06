@@ -11,6 +11,7 @@ import type {
   Station,
 } from '@/services/settings/interface';
 import { SettingsIcon } from './SettingsIcon';
+import type { RecipeDraft } from './RecipeEditor';
 import { ImplantRecipes } from './ImplantRecipes';
 import { StationsTable } from './StationsTable';
 import { MaterialPoolsTable } from './MaterialPoolsTable';
@@ -38,6 +39,12 @@ type Dialog =
 export function SettingsWorkspace() {
   const query = useSettingsQuery();
   const [tab, setTab] = useState<Tab>('pieces');
+  const [drafts, setDrafts] = useState<Record<string, RecipeDraft | undefined>>(
+    {}
+  );
+  function remember(code: string, draft?: RecipeDraft) {
+    setDrafts((previous) => ({ ...previous, [code]: draft }));
+  }
   const [selection, select] = useState<string>();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [notice, notify] = useState<{ text: string } | null>(null);
@@ -120,6 +127,8 @@ export function SettingsWorkspace() {
           <ImplantRecipes
             data={data}
             selected={selection}
+            drafts={drafts}
+            remember={remember}
             select={select}
             saved={saved}
             edit={(item) => setDialog({ type: 'pieces', item })}

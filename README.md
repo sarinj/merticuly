@@ -69,7 +69,7 @@ The [hands-on practice guide](INTERVIEW_PRACTICE.md) walks through these cases i
 
 Next.js Server Components fetch initial data with native `fetch` and hydrate a request-scoped TanStack Query cache. Browser queries and mutations use Axios. Successful mutations invalidate MES queries across the views. TanStack Table renders the grids, and React Hook Form and Zod validate action forms.
 
-The four pools hold titanium powder, PEEK filament, autoclave sterile packs, and sterile UDI kits. The material breakdown expands each pool into its individual lots. Each lot has its own consumed, reserved, and available quantities.
+The demo includes pools for titanium powder, PEEK filament, autoclave sterile packs, and sterile UDI kits. The material breakdown expands each pool into its individual lots. Each lot has its own consumed, reserved, and available quantities.
 
 The backend separates business rules from Django and DRF. Within `backend/src/`, `domain/` owns stock and order rules, `application/` runs write workflows through transaction interfaces, and `adapters/` handles HTTP, OpenAPI, and PostgreSQL. `bootstrap.py` connects the application to Django. The demo seed calls the same write workflows as the API. Read adapters handle filtering, pagination, and aggregation directly in PostgreSQL.
 

@@ -6,7 +6,7 @@ A shop-floor operator needs to create an implant order, find its current stage, 
 
 ## From requirements to operating rules
 
-**Intake estimates demand. Starting work reserves stock.** A titanium order can enter CAD while the powder for printing is short. This lets design work proceed without promising the same powder to two printers. Starting a material-consuming stage requires both a free station and enough unreserved stock. The operator records the actual quantities by lot at completion, so the ledger can explain a difference from the estimate.
+**Intake estimates demand. Starting work reserves stock.** A titanium order can enter CAD while the powder for printing is short. This lets design work proceed without promising the same powder to two printers. Starting a stage requires a free station and enough unreserved stock for materials scheduled at start. Materials scheduled at completion draw from available lots when the operator confirms usage. The operator records the actual quantities by lot at completion, so the ledger can explain a difference from the estimate.
 
 **Rework preserves prior consumption.** Powder already used in a print cannot return to inventory when QA sends the order back. The system releases the held attempt’s outstanding reservation, keeps its deductions, and opens a new attempt. Final packaging requires at least one whole UDI kit. Dispatch records the generated identifier, kit lot and operator.
 

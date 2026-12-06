@@ -1,13 +1,15 @@
-from decimal import Decimal
+from contextlib import contextmanager
 from uuid import uuid4
 
 from django.db import transaction
 from django.db.models import Prefetch
 
-from ...domain.errors import Conflict, InvalidFields
+from ...application.settings import PieceFields
+from ...domain.errors import InvalidFields
+from ...domain.settings import PoolDefinition, RecipeRow, StationDefinition
 from ...models import (
     OCCUPIED, ImplantPiece, ManufacturingOrder, OrderStepExecution, Resource,
-    ResourceCategory, ResourceCode, Station, Status, StepMaterialRequirement, WorkingStep,
+    ResourceCategory, Station, Status, StepMaterialRequirement, WorkingStep,
 )
 from .queries import pool_data, step_data
 from .recipes import current_requirements, recipe_rows
@@ -34,114 +36,99 @@ def configuration():
     }
 
 
-def save_piece(values, key=None):
-    with transaction.atomic():
+class DjangoSettingsSession:
+    def __init__(self):
+        self.pool = None
+
+    def save_piece(self, values: PieceFields, key: str | None) -> str:
         piece = (get_row(ImplantPiece.objects.select_for_update(), code=key) if key
                  else ImplantPiece(code=f"IMP-{uuid4().hex[:16]}"))
         piece.name = values["name"]
         piece.is_active = values["is_active"]
         piece.save()
-        return {"code": piece.code}
+        return piece.code
+
+    def delete_piece(self, key: str):
+        get_row(ImplantPiece.objects.select_for_update(), code=key).delete()
+
+    def lock_piece(self, key: str) -> int:
+        self.piece = get_row(ImplantPiece.objects.select_for_update(), code=key)
+        return self.piece.revision
+
+    def recipe_catalog(self, codes: set[str]) -> tuple[set[int], dict[str, str]]:
+        self.steps = WorkingStep.objects.in_bulk(field_name="sequence_number")
+        self.pools = {pool.code: pool for pool in Resource.objects.select_for_update().filter(code__in=codes).order_by("pk")}
+        return set(self.steps), {code: pool.unit for code, pool in self.pools.items()}
+
+    def replace_recipe(self, rows: list[RecipeRow]) -> int:
+        self.piece.requirements.all().delete()
+        StepMaterialRequirement.objects.bulk_create([
+            StepMaterialRequirement(implant=self.piece, step=self.steps[row["step_sequence"]],
+                                    resource=self.pools[row["resource_code"]], baseline_quantity=row["baseline_quantity"],
+                                    timing=row["timing"]) for row in rows
+        ])
+        self.piece.revision += 1
+        self.piece.save(update_fields=["revision"])
+        return self.piece.revision
+
+    def lock_pool(self, key: str) -> str:
+        self.pool = get_row(Resource.objects.select_for_update(), code=key)
+        return self.pool.unit
+
+    def pool_in_use(self) -> bool:
+        pool = self.pool
+        return (bool(pool.total_stock) or pool.lots.exists() or pool.stepmaterialrequirement_set.exists()
+                or ManufacturingOrder.objects.filter(recipe_snapshot__contains=[{"resource_code": pool.code}]).exists())
+
+    def save_pool(self, values: PoolDefinition) -> str:
+        pool = self.pool or Resource(code=f"MAT-{uuid4().hex[:16]}", total_stock=0)
+        if pool.unit != values["unit"]:
+            pool.category = ResourceCategory.RAW_BIOMATERIAL if values["unit"] == "g" else ResourceCategory.STERILE_CONSUMABLE
+        pool.name, pool.unit, pool.low_stock_threshold = values["name"], values["unit"], values["low_stock_threshold"]
+        pool.save()
+        return pool.code
+
+    def delete_pool(self):
+        self.pool.delete()
+
+    def lock_station(self, key: int | None) -> StationDefinition | None:
+        # Starting work locks the step first. A station move takes both step locks in sequence order.
+        self.steps = {step.sequence_number: step for step in WorkingStep.objects.select_for_update(no_key=True).order_by("sequence_number")}
+        self.station = get_row(Station.objects.select_for_update(), pk=key) if key else Station()
+        if key and OrderStepExecution.objects.filter(
+            step_id=self.station.step_id, station_code=self.station.code, status__in=OCCUPIED,
+        ).exists():
+            return StationDefinition(code=self.station.code, step_sequence=self.station.step.sequence_number,
+                                     is_down=self.station.is_down)
+        return None
+
+    def update_capacity(self, step):
+        step.station_codes = list(step.stations.values_list("code", flat=True))
+        step.max_concurrent_capacity = len(step.station_codes)
+        step.save(update_fields=["station_codes", "max_concurrent_capacity"])
+
+    def save_station(self, values: StationDefinition) -> int:
+        step = self.steps.get(values["step_sequence"])
+        if step is None:
+            raise InvalidFields({"step_sequence": "Select a working step."})
+        station = self.station
+        if step.stations.filter(code=values["code"]).exclude(pk=station.pk).exists():
+            raise InvalidFields({"code": "This station ID already exists in the selected step."})
+        previous = station.step if station.step_id else None
+        station.step, station.code, station.is_down = step, values["code"], values["is_down"]
+        station.save()
+        self.update_capacity(step)
+        if previous and previous.pk != step.pk:
+            self.update_capacity(previous)
+        return station.pk
+
+    def delete_station(self):
+        step = self.station.step
+        self.station.delete()
+        self.update_capacity(step)
 
 
-@transaction.atomic
-def delete_piece(key):
-    get_row(ImplantPiece.objects.select_for_update(), code=key).delete()
-
-
-@transaction.atomic
-def save_recipe(key, revision, rows):
-    piece = get_row(ImplantPiece.objects.select_for_update(), code=key)
-    if piece.revision != revision:
-        raise Conflict("Another operator saved this recipe. Reload the saved version before editing again.", code="stale_recipe")
-    codes = {row["resource_code"] for row in rows}
-    pools = Resource.objects.select_for_update().filter(code__in=codes).order_by("pk")
-    by_code = {pool.code: pool for pool in pools}
-    steps = {step.sequence_number: step for step in WorkingStep.objects.all()}
-    seen = set()
-    requirements = []
-    for row in rows:
-        code, sequence = row["resource_code"], row["step_sequence"]
-        if (sequence, code) in seen:
-            raise InvalidFields({"rows": "Choose each material only once per step."})
-        if code not in by_code or sequence not in steps:
-            raise InvalidFields({"rows": "Choose an existing step and material pool."})
-        validate_quantity(by_code[code].unit, row["baseline_quantity"], "baseline_quantity")
-        seen.add((sequence, code))
-        requirements.append(StepMaterialRequirement(implant=piece, step=steps[sequence], resource=by_code[code],
-                                                    baseline_quantity=row["baseline_quantity"], timing=row["timing"]))
-    piece.requirements.all().delete()
-    StepMaterialRequirement.objects.bulk_create(requirements)
-    piece.revision += 1
-    piece.save(update_fields=["revision"])
-    return {"revision": piece.revision}
-
-
-def validate_quantity(unit, quantity, field):
-    if unit == "units" and quantity != quantity.to_integral_value():
-        raise InvalidFields({field: "Enter a whole number of units."})
-
-
-def pool_in_use(pool):
-    return (bool(pool.total_stock) or pool.lots.exists() or pool.stepmaterialrequirement_set.exists()
-            or ManufacturingOrder.objects.filter(recipe_snapshot__contains=[{"resource_code": pool.code}]).exists())
-
-
-@transaction.atomic
-def save_pool(values, key=None):
-    pool = (get_row(Resource.objects.select_for_update(), code=key) if key
-            else Resource(code=f"MAT-{uuid4().hex[:16]}", total_stock=Decimal(0)))
-    unit = values["unit"]
-    validate_quantity(unit, values["low_stock_threshold"], "low_stock_threshold")
-    if key and pool.unit != unit and (pool.code == ResourceCode.UDI_KIT or pool_in_use(pool)):
-        raise Conflict("This pool's unit is used by stock, recipes or order history.", code="pool_in_use")
-    if not key or pool.unit != unit:
-        pool.category = ResourceCategory.RAW_BIOMATERIAL if unit == "g" else ResourceCategory.STERILE_CONSUMABLE
-    pool.name = values["name"]
-    pool.unit = unit
-    pool.low_stock_threshold = values["low_stock_threshold"]
-    pool.save()
-    return {"code": pool.code}
-
-
-@transaction.atomic
-def delete_pool(key):
-    pool = get_row(Resource.objects.select_for_update(), code=key)
-    if pool.code == ResourceCode.UDI_KIT or pool_in_use(pool):
-        raise Conflict("This pool is required by stock, recipes, order history or UDI dispatch.", code="pool_in_use")
-    pool.delete()
-
-
-def change_station(values=None, key=None):
-    # Starts lock their working step before reading station availability.
+@contextmanager
+def settings_transaction():
     with transaction.atomic():
-        steps = {step.sequence_number: step for step in WorkingStep.objects.select_for_update(no_key=True).order_by("sequence_number")}
-        station = get_row(Station.objects.select_for_update(), pk=key) if key else Station()
-        old_step = station.step_id
-        if key and OrderStepExecution.objects.filter(step_id=old_step, station_code=station.code, status__in=OCCUPIED).exists():
-            if not values or (station.code, station.step.sequence_number, station.is_down) != (
-                values["code"], values["step_sequence"], values["is_down"]
-            ):
-                raise Conflict("Release the assigned order before changing this station.", code="station_unavailable")
-        affected = {old_step}
-        if values is None:
-            station.delete()
-        else:
-            step = steps.get(values["step_sequence"])
-            if step is None:
-                raise InvalidFields({"step_sequence": "Select a working step."})
-            if step.stations.filter(code=values["code"]).exclude(pk=key).exists():
-                raise InvalidFields({"code": "This station ID already exists in the selected step."})
-            station.step, station.code, station.is_down = step, values["code"], values["is_down"]
-            station.save()
-            affected.add(step.pk)
-        for step in steps.values():
-            if step.pk in affected:
-                step.station_codes = list(step.stations.values_list("code", flat=True))
-                step.max_concurrent_capacity = len(step.station_codes)
-                step.save(update_fields=["station_codes", "max_concurrent_capacity"])
-        return {"id": station.pk}
-
-
-def delete_station(key):
-    change_station(key=key)
+        yield DjangoSettingsSession()

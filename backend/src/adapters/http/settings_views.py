@@ -6,7 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from ...models import MaterialTiming
-from ..django import settings as catalog
+from ...bootstrap import configuration, settings_commands
 from .api_schema import Pool, Step
 from .filters import validate
 from .views import current_actor
@@ -64,7 +64,7 @@ class Configuration(serializers.Serializer):
 class SettingsView(APIView):
     @extend_schema(tags=["Settings"], responses=Configuration)
     def get(self, request):
-        return Response(catalog.configuration())
+        return Response(configuration())
 
 
 class CodeResult(serializers.Serializer):
@@ -98,13 +98,13 @@ class EditRecord(APIView):
 
 class CreatePiece(CreateRecord):
     serializer_class = PieceFields
-    save_record = staticmethod(catalog.save_piece)
+    save_record = staticmethod(settings_commands.save_piece)
 
 
 class EditPiece(EditRecord):
     serializer_class = PieceFields
-    save_record = staticmethod(catalog.save_piece)
-    remove_record = staticmethod(catalog.delete_piece)
+    save_record = staticmethod(settings_commands.save_piece)
+    remove_record = staticmethod(settings_commands.delete_piece)
 
 
 class EditRecipe(APIView):
@@ -112,28 +112,28 @@ class EditRecipe(APIView):
         "RecipeRevision", {"revision": serializers.IntegerField()}))
     def patch(self, request, key):
         current_actor(request)
-        return Response(catalog.save_recipe(key, **validate(RecipeFields, request.data)))
+        return Response(settings_commands.save_recipe(key, **validate(RecipeFields, request.data)))
 
 
 @extend_schema(responses=StationResult)
 class CreateStation(CreateRecord):
     serializer_class = StationFields
-    save_record = staticmethod(catalog.change_station)
+    save_record = staticmethod(settings_commands.save_station)
 
 
 @extend_schema(methods=["PATCH"], responses=StationResult)
 class EditStation(EditRecord):
     serializer_class = StationFields
-    save_record = staticmethod(catalog.change_station)
-    remove_record = staticmethod(catalog.delete_station)
+    save_record = staticmethod(settings_commands.save_station)
+    remove_record = staticmethod(settings_commands.delete_station)
 
 
 class CreatePool(CreateRecord):
     serializer_class = PoolFields
-    save_record = staticmethod(catalog.save_pool)
+    save_record = staticmethod(settings_commands.save_pool)
 
 
 class EditPool(EditRecord):
     serializer_class = PoolFields
-    save_record = staticmethod(catalog.save_pool)
-    remove_record = staticmethod(catalog.delete_pool)
+    save_record = staticmethod(settings_commands.save_pool)
+    remove_record = staticmethod(settings_commands.delete_pool)
