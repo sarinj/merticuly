@@ -51,7 +51,9 @@ Use [Swagger UI](http://localhost:8000/api/docs/) to inspect requests and respon
 
 Order details include `current_execution.id`. Send it as `execution_id` with a step action so a stale form cannot change a restarted attempt. The return-to-queue endpoint requires this ID, a reason, and an explicit `work_not_started: true` confirmation. If another terminal has changed the attempt, the API returns HTTP 409.
 
-The dashboard’s `udi_generated_count` counts dispatched orders with a generated identifier. Existing v1 clients can read the same count through the deprecated `udi_verified_count` alias.
+The dashboard counts an urgent surgery case once per hospital when an active order is due today or tomorrow in the shop’s Bangkok time zone. A stock lock means a queued order lacks enough material to start its current step. The dispatch card reports recorded QC inspection sign-offs.
+
+The dashboard API also exposes `udi_generated_count` for dispatched orders with a generated identifier. Existing v1 clients can read the same count through the deprecated `udi_verified_count` alias.
 
 ## Use the demo
 

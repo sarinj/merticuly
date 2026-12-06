@@ -200,6 +200,12 @@ class Dashboard(fields.Serializer):
     active_count = fields.IntegerField()
     on_schedule_count = fields.IntegerField()
     overdue_count = fields.IntegerField()
+    urgent_case_count = fields.IntegerField(
+        help_text="Distinct urgent hospital cases with active orders due today or tomorrow in the shop's time zone."
+    )
+    hold_count = fields.IntegerField(help_text="Active orders on quality hold.")
+    stock_locked_count = fields.IntegerField(help_text="Queued orders with insufficient material to start the current step.")
+    qc_passed_count = fields.IntegerField(help_text="Dispatched orders with a verified, completed QC inspection.")
     stage_counts = fields.ListField(child=fields.IntegerField())
     active_reservations_summary = ReservationSummary(many=True)
     dispatched_count = fields.IntegerField()

@@ -1,4 +1,5 @@
 from collections import defaultdict
+from datetime import timedelta
 from decimal import Decimal
 
 from django.core.paginator import Paginator
@@ -91,6 +92,10 @@ def execution_data(execution):
     }
 
 
+def has_stock_deficit(order):
+    return any(need["deficit"] > 0 for need in order["current_execution"]["requirements"])
+
+
 def current_execution(order):
     return next((row for row in reversed(order.loaded_executions) if row.step_id == order.current_step_id), None)
 
@@ -140,7 +145,7 @@ def floor_data():
             "hold_count": len(held),
             "is_bottleneck": step_is_bottleneck(
                 has_queue=bool(queued),
-                has_deficit=any(need["deficit"] > 0 for order in queued for need in order["current_execution"]["requirements"]),
+                has_deficit=any(has_stock_deficit(order) for order in queued),
                 has_priority_queue=any(order["priority"] == Priority.URGENT or order["overdue"] for order in queued),
                 capacity=step.max_concurrent_capacity, occupied=occupied_codes,
                 station_codes={station.code for station in stations}, held=held, down=down,
@@ -156,12 +161,25 @@ def dashboard():
                                    order["status"] != Status.ON_HOLD, order["priority"] != Priority.URGENT,
                                    order["current_step"]["sequence_number"]))
     overdue = sum(order["overdue"] for order in orders)
+    today = timezone.localdate()
+    due_before = today + timedelta(days=2)
+    urgent_cases = {
+        (order["hospital_code"], order["case_reference"]) for order in orders
+        if order["priority"] == Priority.URGENT and today <= order["target_delivery_date"] < due_before
+    }
+    passed_qc = OrderStepExecution.objects.filter(
+        order_id=OuterRef("pk"), step__code="qc-inspection", status=ExecutionStatus.COMPLETED, qa_verified=True,
+    )
     dispatched = ManufacturingOrder.objects.filter(status=Status.DISPATCHED).aggregate(
         dispatched_count=Count("pk"),
         udi_generated_count=Count("udi_code", filter=~Q(udi_code="")),
+        qc_passed_count=Count("pk", filter=Exists(passed_qc)),
     )
     return {
         "active_count": len(orders), "on_schedule_count": len(orders) - overdue, "overdue_count": overdue,
+        "urgent_case_count": len(urgent_cases),
+        "hold_count": sum(order["status"] == Status.ON_HOLD for order in orders),
+        "stock_locked_count": sum(has_stock_deficit(order) for step in steps for order in step["queued_orders"]),
         "stage_counts": [step["active_count"] for step in steps],
         "active_reservations_summary": [{key: pool[key] for key in (
             "code", "name", "unit", "reserved_quantity", "unreserved_available")} for pool in pools],

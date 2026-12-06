@@ -46,15 +46,17 @@ const badgeTones: Record<string, string> = {
 interface BadgeProps {
   children: React.ReactNode;
   tone?: string;
+  className?: string;
 }
 
-export function Badge({ children, tone = 'neutral' }: BadgeProps) {
+export function Badge({ children, tone = 'neutral', className }: BadgeProps) {
   return (
     <span
       className={cn(
         'badge inline-flex w-[fit-content] items-center gap-[5px] rounded-[999px] py-0.5 px-2',
         'whitespace-nowrap text-[11px] leading-[14px] font-[550]',
-        badgeTones[tone] ?? ''
+        badgeTones[tone] ?? '',
+        className
       )}
     >
       {children}

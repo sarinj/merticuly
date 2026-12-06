@@ -6,6 +6,10 @@ export interface Dashboard {
   active_count: number;
   on_schedule_count: number;
   overdue_count: number;
+  urgent_case_count: number;
+  hold_count: number;
+  stock_locked_count: number;
+  qc_passed_count: number;
   stage_counts: number[];
   active_reservations_summary: Pick<
     Pool,

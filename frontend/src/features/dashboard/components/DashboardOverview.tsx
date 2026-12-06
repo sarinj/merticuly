@@ -1,53 +1,51 @@
 'use client';
 
 import Link from 'next/link';
-import { useDashboardQuery } from '@/services/dashboard/query/useDashboardQuery';
-import { DashboardPool } from './DashboardPool';
 import { PageHeading, QueryMessage } from '@/components/ui/mes';
-import { Metrics } from './Metrics';
+import { useDashboardQuery } from '@/services/dashboard/query/useDashboardQuery';
 import { CapacityStrip } from './CapacityStrip';
 import { DashboardLiveOrdersTable } from './DashboardLiveOrdersTable';
-import { cn } from '@/lib/utils';
+import { DashboardPool } from './DashboardPool';
+import { Metrics } from './Metrics';
 
 export function DashboardOverview() {
   const query = useDashboardQuery();
   const data = query.data;
   return (
-    <div className="p-6 grid grid-cols-[minmax(0,_1fr)] gap-6 min-w-[0] content-start mobile:py-4 mobile:px-3 mobile:gap-4 dashboard-page">
+    <div className="grid min-h-[calc(100dvh-64px)] min-w-0 content-start gap-6 bg-surface p-6 antialiased mobile:gap-4 mobile:px-3 mobile:py-4 [&_h1]:tracking-[-0.25px]">
       <PageHeading
-        title="Executive & Shop-Floor Overview"
-        subtitle={
-          data
-            ? `End-to-end traceability across ${data.active_count + data.dispatched_count} manufacturing orders and discrete material allocation.`
-            : 'Manufacturing traceability and material allocation.'
-        }
+        title="Overview"
+        subtitle="Snapshot of active implant orders, urgent cases, pipeline capacity, and material availability."
       />
       {data ? (
         <>
           <Metrics data={data} />
           <CapacityStrip steps={data.steps} />
-          <div className="grid grid-cols-[minmax(0,_2.08fr)_minmax(0,_1fr)] gap-6 items-start compact:gap-3 narrow:grid-cols-[minmax(0,_1fr)]">
+          <div className="grid grid-cols-3 items-start gap-6 compact:grid-cols-1">
             <DashboardLiveOrdersTable orders={data.active_orders} />
             <section
-              className={cn(
-                'bg-white border border-line rounded-lg min-w-[0] p-6',
-                '[&>.section-heading]:items-center [&>.section-heading]:pb-1.5',
-                '[&>.section-heading]:[border-bottom:1px_solid_var(--line)] [&>.section-heading]:mb-3.5',
-                '[&_p]:text-[12px] compact:p-4 narrow:p-5'
-              )}
+              aria-labelledby="dashboard-pools-heading"
+              className="grid min-w-0 gap-4 rounded-lg border border-line bg-white p-6 mobile:p-4"
             >
-              <div className="section-heading flex items-center justify-between gap-2 min-w-[0] [section>&]:mb-2 mobile:[section>&]:flex-wrap">
+              <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-line pb-2">
                 <div>
-                  <h2>Material Pool Allocation</h2>
-                  <p className="text-muted">Consumed · Reserved · Unreserved</p>
+                  <h2
+                    id="dashboard-pools-heading"
+                    className="text-base/6 tracking-normal"
+                  >
+                    Material Pool Allocation
+                  </h2>
+                  <p className="text-xs/4 text-muted">
+                    Consumed · Reserved · Unreserved
+                  </p>
                 </div>
                 <Link
                   href="/resources"
-                  className="inline-flex items-center gap-1.5 text-primary font-[650] text-[12px] whitespace-nowrap hover:underline"
+                  className="text-xs/4 font-semibold tracking-[0.2px] text-primary hover:underline"
                 >
                   Analytics
                 </Link>
-              </div>
+              </header>
               {data.resource_pools.map((pool) => (
                 <DashboardPool key={pool.code} pool={pool} />
               ))}

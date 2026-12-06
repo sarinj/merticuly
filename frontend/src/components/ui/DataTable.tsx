@@ -18,6 +18,7 @@ interface DataTableProps<T> {
   data: T[];
   columns: ColumnDef<T>[];
   label: string;
+  containerClassName?: string;
   tableClassName?: string;
   sorting?: SortingState;
   onSortingChange?: OnChangeFn<SortingState>;
@@ -30,6 +31,7 @@ export function DataTable<T>({
   data,
   columns,
   label,
+  containerClassName,
   tableClassName,
   sorting,
   onSortingChange,
@@ -54,7 +56,12 @@ export function DataTable<T>({
   });
 
   return (
-    <div className="overflow-x-auto border border-line rounded-lg bg-white">
+    <div
+      className={cn(
+        'overflow-x-auto border border-line rounded-lg bg-white',
+        containerClassName
+      )}
+    >
       <table
         aria-label={label}
         className={cn(

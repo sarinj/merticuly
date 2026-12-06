@@ -37,10 +37,10 @@ RAW_MATERIALS = {
     Implant.CRANIAL_PEEK: (ResourceCode.PEEK_FILAMENT, 38),
 }
 ORDERS = [
-    (85, Implant.ORBITAL_TI, 1, Status.IN_PROGRESS, 2, 115, 5),
+    (85, Implant.ORBITAL_TI, 1, Status.IN_PROGRESS, 2, 115, 1),
     (86, Implant.MANDIBULAR_TI, 1, Status.IN_PROGRESS, 0, 72, 7),
     (91, Implant.ORBITAL_TI, 1, Status.QUEUED, None, 24, 9),
-    (84, Implant.CRANIAL_TI, 2, Status.IN_PROGRESS, 1, 258, 3),
+    (84, Implant.CRANIAL_TI, 2, Status.IN_PROGRESS, 1, 258, 0),
     (82, Implant.MANDIBULAR_TI, 2, Status.IN_PROGRESS, 0, 190, 4),
     (83, Implant.CRANIAL_TI, 2, Status.QUEUED, None, 100, 4),
     (79, Implant.CRANIAL_PEEK, 3, Status.IN_PROGRESS, 1, 125, 3),
