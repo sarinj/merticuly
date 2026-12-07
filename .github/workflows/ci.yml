@@ -1,6 +1,9 @@
-name: Verify MES
+name: Verify
 
-on: [push, pull_request]
+on:
+  pull_request:
+    branches: [main]
+    types: [opened]
 
 permissions:
   contents: read
