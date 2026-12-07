@@ -28,6 +28,33 @@ def test_create_enters_step_one_and_does_not_reserve():
     assert pool(TI).reserved_quantity == 90
 
 
+@pytest.mark.parametrize(("reference", "hospital"), [
+    ("รอบซ้าย / Demo #17 (rev. B)", "North Clinic / Research Team B"),
+    ("a", "7"),
+])
+def test_create_order_preserves_free_text_identifiers(reference, hospital):
+    client = APIClient()
+    response = client.post("/api/v1/orders/", {
+        **intake(), "case_reference": f"  {reference}  ", "hospital_code": f"  {hospital}  ",
+    }, format="json")
+    assert response.status_code == 201, response.data
+    saved = client.get(f"/api/v1/orders/{response.data['order_code']}/").data
+    assert (saved["case_reference"], saved["hospital_code"]) == (reference, hospital)
+
+
+@pytest.mark.parametrize("identifiers", [
+    {}, {"case_reference": "", "hospital_code": ""}, {"case_reference": "  ", "hospital_code": "\t "},
+])
+def test_create_order_requires_both_identifiers(identifiers):
+    payload = intake()
+    del payload["case_reference"], payload["hospital_code"]
+    count = ManufacturingOrder.objects.count()
+    response = APIClient().post("/api/v1/orders/", {**payload, **identifiers}, format="json")
+    assert response.status_code == 400
+    assert set(response.data["field_errors"]) == {"case_reference", "hospital_code"}
+    assert ManufacturingOrder.objects.count() == count
+
+
 def test_start_checks_capacity_then_stock_and_replenishment_unlocks():
     client = APIClient()
     queued = order(83)

@@ -14,8 +14,8 @@ class ResourceCodeField(serializers.CharField):
 
 
 class CreateOrderSerializer(serializers.Serializer):
-    case_reference = serializers.RegexField(r"\ACASE-TH-[0-9]{4}\Z", max_length=12)
-    hospital_code = serializers.CharField(min_length=3, max_length=24)
+    case_reference = serializers.CharField()
+    hospital_code = serializers.CharField()
     implant_category = serializers.CharField(max_length=20)
     target_delivery_date = serializers.DateField()
     priority = serializers.ChoiceField(choices=Priority)

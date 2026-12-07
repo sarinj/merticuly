@@ -42,7 +42,7 @@ export function Traceability({ order }: TraceabilityProps) {
           <BadgeCheck size={20} /> UDI Generated &amp; Dispatched
         </h3>
         <strong className="font-mono">{order.udi_code}</strong>
-        <p>
+        <p className="[overflow-wrap:anywhere]">
           {order.hospital_code} ·{' '}
           {completed && (
             <time

@@ -83,7 +83,9 @@ function OrderStage({ order }: OrderStageProps) {
       </strong>
       <small className="block leading-4 font-mono">
         {order.status === Status.DISPATCHED ? (
-          `Signed off · ${order.hospital_code}`
+          <span className="[overflow-wrap:anywhere]">
+            Signed off · {order.hospital_code}
+          </span>
         ) : (
           <>
             {execution?.station_code && `${execution.station_code} · `}
@@ -125,7 +127,10 @@ export function OrdersDirectoryTable({
         accessorKey: 'case_reference',
         header: 'Case Ref',
         cell: ({ row }) => (
-          <small className="font-mono whitespace-nowrap">
+          <small
+            className="block truncate font-mono"
+            title={row.original.case_reference}
+          >
             {row.original.case_reference}
           </small>
         ),

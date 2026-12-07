@@ -47,7 +47,10 @@ export function DashboardLiveOrdersTable({
         accessorKey: 'case_reference',
         header: 'Case Ref',
         cell: ({ row }) => (
-          <small className="font-mono whitespace-nowrap">
+          <small
+            className="block truncate font-mono"
+            title={row.original.case_reference}
+          >
             {row.original.case_reference}
           </small>
         ),

@@ -61,8 +61,8 @@ class Event(models.TextChoices):
 
 class ManufacturingOrder(models.Model):
     order_code = models.CharField(max_length=32, unique=True)
-    case_reference = models.CharField(max_length=12, db_index=True)
-    hospital_code = models.CharField(max_length=24)
+    case_reference = models.TextField()
+    hospital_code = models.TextField()
     implant_category = models.CharField(max_length=20)
     implant_name = models.CharField(max_length=100)
     recipe_revision = models.PositiveIntegerField(default=1)

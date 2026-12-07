@@ -57,8 +57,11 @@ export function TimelineEntry({ event, order }: TimelineEntryProps) {
   const actor = event.operator_name;
   const detail = created ? (
     <>
-      Case <span className="font-mono">{order.case_reference}</span> ·{' '}
-      {order.priority === 'URGENT' ? 'Urgent Surgery' : 'Standard'}
+      Case{' '}
+      <span className="font-mono [overflow-wrap:anywhere]">
+        {order.case_reference}
+      </span>{' '}
+      · {order.priority === 'URGENT' ? 'Urgent Surgery' : 'Standard'}
       {actor && ` · ${actor}`}
     </>
   ) : started && event.station_code ? (

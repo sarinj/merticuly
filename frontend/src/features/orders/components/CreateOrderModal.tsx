@@ -55,7 +55,6 @@ export function CreateOrderModal({ close }: CreateOrderModalProps) {
       setValue('implant_category', options[0]?.code ?? '');
     }
   }, [implant, options, setValue]);
-  const caseReference = useWatch({ control, name: 'case_reference' });
   return (
     <Overlay
       title="Create New Manufacturing Order"
@@ -78,22 +77,24 @@ export function CreateOrderModal({ close }: CreateOrderModalProps) {
           <Field
             label="Synthetic Case Reference *"
             error={errors.case_reference?.message}
-            hint={
-              /^CASE-TH-\d{4}$/.test(caseReference) ? (
-                <span className="text-success">
-                  Valid case reference format
-                </span>
-              ) : undefined
-            }
           >
-            <Input placeholder="CASE-TH-4092" {...register('case_reference')} />
+            <Input
+              aria-required="true"
+              aria-invalid={!!errors.case_reference}
+              placeholder="e.g. Demo case 17"
+              {...register('case_reference')}
+            />
           </Field>
           <Field
             label="Surgeon / Hospital Code *"
             error={errors.hospital_code?.message}
-            hint="Use the center’s demo code"
           >
-            <Input placeholder="BH-NEURO-04" {...register('hospital_code')} />
+            <Input
+              aria-required="true"
+              aria-invalid={!!errors.hospital_code}
+              placeholder="e.g. North Clinic"
+              {...register('hospital_code')}
+            />
           </Field>
           <Field
             label="Implant Category *"
