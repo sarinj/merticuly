@@ -6,7 +6,7 @@ from django.utils import timezone
 from src.adapters.django.operators import as_actor
 from src.bootstrap import inventory, orders
 from src.domain.inventory import Consumption
-from src.models import ManufacturingOrder, Resource, ResourceCode, Status, User
+from src.models import Event, ManufacturingOrder, Resource, ResourceCode, Status, User
 
 
 TI = ResourceCode.TI_POWDER
@@ -21,6 +21,10 @@ def pool(code):
 
 def order(number):
     return ManufacturingOrder.objects.get(order_code=f"ORD-2026-{number:03}")
+
+
+def latest_hold_id(current):
+    return current.audit_events.filter(event_type=Event.ORDER_HELD).latest("pk").pk
 
 
 def actor(code):

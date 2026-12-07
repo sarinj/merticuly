@@ -155,9 +155,7 @@ export function MaterialBreakdownTable({ pools }: MaterialBreakdownTableProps) {
     >
       <div className="section-heading flex items-center justify-between gap-2 min-w-[0] [section>&]:mb-2 mobile:[section>&]:flex-wrap">
         <h2>Material Consumption Breakdown</h2>
-        <small className="font-mono text-muted">
-          Material-consuming steps only (Steps 2, 3 &amp; 5)
-        </small>
+        <small className="font-mono text-muted">Material-consuming steps</small>
       </div>
       <DataTable<MaterialRow>
         data={data}

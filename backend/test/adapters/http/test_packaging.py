@@ -5,7 +5,7 @@ from rest_framework.test import APIClient
 
 from src.bootstrap import inventory, orders
 from src.models import Status
-from test.support import PACK, UDI, actor, finish, order, pool
+from test.support import PACK, UDI, actor, finish, latest_hold_id, order, pool
 
 
 pytestmark = pytest.mark.usefixtures("seeded")
@@ -82,7 +82,7 @@ def test_forecast_and_lot_options_count_whole_kits_per_lot_without_changing_acco
     kits.total_stock = held_lot.total_stock + half
     kits.save()
     queued = order(81)
-    orders.resolve_hold(queued.order_code, "RESUME", actor("OP-QC-03"))
+    orders.resolve_hold(queued.order_code, "RESUME", actor("OP-QC-03"), hold_id=latest_hold_id(queued))
     finish(queued)
 
     client = APIClient()

@@ -132,13 +132,16 @@ class ResolveHoldView(APIView):
     parser_classes = [JSONParser]
 
     @extend_schema(tags=["Order actions"], summary="Resume an order or return it to rework",
-                   description="Sign with QA credentials. For REWORK, supply target_step_sequence and rework_note.",
+                   description="Sign with QA credentials. For REWORK, supply target_step_sequence, rework_note and "
+                               "consumptions. Enter actual use by lot, or [] to confirm no material was used.",
                    parameters=[api_schema.ORDER_CODE], request=serializers.ResolveHoldSerializer, responses={
                        200: api_schema.OrderDetail, 400: api_schema.ErrorResponse, 401: api_schema.ErrorResponse,
                        403: api_schema.ErrorResponse, 404: api_schema.ErrorResponse, 409: api_schema.ErrorResponse,
                    })
     def post(self, request, order_code):
         decision = validate(serializers.ResolveHoldSerializer, request.data)
+        if "consumptions" in decision:
+            decision["consumptions"] = tuple(Consumption(**row) for row in decision["consumptions"])
         orders.resolve_hold(order_code, operator=as_actor(request.user.manufacturing_operator), **decision)
         return Response(queries.order_detail(order_code))
 

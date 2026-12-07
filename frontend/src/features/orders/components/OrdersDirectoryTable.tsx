@@ -6,7 +6,7 @@ import {
   type Order,
   type OrdersPage,
 } from '@/services/order/interface';
-import { materialShortNames } from '@/services/resource/interface';
+import { materialShortName } from '@/services/resource/interface';
 import { useOpenOrder } from '@/hooks/useOpenOrder';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/DataTable';
@@ -44,13 +44,7 @@ function OrderMaterial({ order }: OrderMaterialProps) {
   const deficit = order.current_execution?.requirements?.find(
     (row) => Number(row.deficit) > 0
   );
-  const material =
-    materialShortNames[
-      deficit?.resource_code ??
-        (order.implant_category === 'CRANIAL_PEEK'
-          ? 'PEEK_FILAMENT'
-          : 'TI_POWDER')
-    ];
+  const material = deficit?.name ?? order.primary_material_name;
   const cad = order.current_step.sequence_number === 1;
   const priority = priorityDetails[order.priority] ?? priorityDetails.STANDARD;
   const priorityDetail = cad ? priority.cad : priority.other;
@@ -65,7 +59,8 @@ function OrderMaterial({ order }: OrderMaterialProps) {
       <small
         className={cn('block leading-4 font-mono', deficit && 'text-danger')}
       >
-        {material} · {detail}
+        {material && `${materialShortName(material)} · `}
+        {detail}
       </small>
     </>
   );
@@ -88,7 +83,9 @@ function OrderStage({ order }: OrderStageProps) {
       </strong>
       <small className="block leading-4 font-mono">
         {order.status === Status.DISPATCHED ? (
-          `Signed off · ${order.hospital_code}`
+          <span className="[overflow-wrap:anywhere]">
+            Signed off · {order.hospital_code}
+          </span>
         ) : (
           <>
             {execution?.station_code && `${execution.station_code} · `}
@@ -130,7 +127,10 @@ export function OrdersDirectoryTable({
         accessorKey: 'case_reference',
         header: 'Case Ref',
         cell: ({ row }) => (
-          <small className="font-mono whitespace-nowrap">
+          <small
+            className="block truncate font-mono"
+            title={row.original.case_reference}
+          >
             {row.original.case_reference}
           </small>
         ),

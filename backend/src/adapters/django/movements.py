@@ -2,7 +2,7 @@ from django.db.models import Case, Count, Exists, F, OuterRef, Q, Subquery, Text
 from django.db.models.functions import Cast, Coalesce, Concat
 
 from ...domain.inventory import MOVEMENT_KINDS
-from ...models import AdjustmentReason, MaterialConsumptionLog, MaterialLot, ResourceReplenishmentLog, StockAdjustment
+from ...models import AdjustmentReason, ExecutionStatus, MaterialConsumptionLog, MaterialLot, ResourceReplenishmentLog, StockAdjustment
 
 
 def annotated_consumptions():
@@ -24,9 +24,14 @@ def annotated_consumptions():
 def stock_movements(filters):
     consumption = annotated_consumptions().annotate(
         kind=Value("CONSUMPTION"), order_code=F("order__order_code"), reference=F("order__order_code"),
-        activity_label=Concat(Value("Step "), Cast("step__sequence_number", TextField()), Value(" · "), F("step__short_name"), output_field=TextField()),
+        activity_label=Concat(
+            Value("Step "), Cast("step__sequence_number", TextField()), Value(" · "), F("step__short_name"),
+            Case(When(step_execution__status=ExecutionStatus.REWORKED, then=Value(" · Rework")), default=Value("")),
+            output_field=TextField(),
+        ),
         material_code=F("resource__code"), material_name=F("resource__name"), unit=F("resource__unit"),
-        material_lot=F("lot_number_snapshot"), change=-F("quantity_consumed"), ledger_note=Value(""),
+        material_lot=F("lot_number_snapshot"), change=-F("quantity_consumed"),
+        ledger_note=F("step_execution__rework_note"),
         operator_name=Coalesce("operator__name", "operator_code_snapshot"),
     )
     replenishment = ResourceReplenishmentLog.objects.annotate(

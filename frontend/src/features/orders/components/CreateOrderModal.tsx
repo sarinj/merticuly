@@ -4,7 +4,7 @@ import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CirclePlus } from 'lucide-react';
 import type { z } from 'zod';
-import { implants } from '@/services/order/interface';
+import { useEffect } from 'react';
 import { useResourceAnalyticsQuery } from '@/services/resource/query/useResourceAnalyticsQuery';
 import { useCreateOrderMutation } from '@/services/order/query/orderMutation';
 import { useOpenOrder } from '@/hooks/useOpenOrder';
@@ -20,11 +20,6 @@ import { QueryMessage } from '@/components/ui/mes';
 import { Feasibility } from './Feasibility';
 import { cn } from '@/lib/utils';
 
-const implantOptions = Object.entries(implants).map(([value, label]) => ({
-  value,
-  label,
-}));
-
 interface CreateOrderModalProps {
   close: () => void;
 }
@@ -35,6 +30,7 @@ export function CreateOrderModal({ close }: CreateOrderModalProps) {
   const openOrder = useOpenOrder();
   const {
     register,
+    setValue,
     handleSubmit,
     control,
     formState: { errors },
@@ -43,13 +39,22 @@ export function CreateOrderModal({ close }: CreateOrderModalProps) {
     defaultValues: {
       case_reference: '',
       hospital_code: '',
-      implant_category: 'CRANIAL_TI',
+      implant_category: analytics.data?.implant_options[0]?.code ?? '',
       target_delivery_date: '',
       priority: 'STANDARD',
     },
   });
   const implant = useWatch({ control, name: 'implant_category' });
-  const caseReference = useWatch({ control, name: 'case_reference' });
+  const options = analytics.data?.implant_options;
+  const implantOptions = (options ?? []).map(({ code, name }) => ({
+    value: code,
+    label: name,
+  }));
+  useEffect(() => {
+    if (options && !options.some((item) => item.code === implant)) {
+      setValue('implant_category', options[0]?.code ?? '');
+    }
+  }, [implant, options, setValue]);
   return (
     <Overlay
       title="Create New Manufacturing Order"
@@ -72,22 +77,24 @@ export function CreateOrderModal({ close }: CreateOrderModalProps) {
           <Field
             label="Synthetic Case Reference *"
             error={errors.case_reference?.message}
-            hint={
-              /^CASE-TH-\d{4}$/.test(caseReference) ? (
-                <span className="text-success">
-                  Valid case reference format
-                </span>
-              ) : undefined
-            }
           >
-            <Input placeholder="CASE-TH-4092" {...register('case_reference')} />
+            <Input
+              aria-required="true"
+              aria-invalid={!!errors.case_reference}
+              placeholder="e.g. Demo case 17"
+              {...register('case_reference')}
+            />
           </Field>
           <Field
             label="Surgeon / Hospital Code *"
             error={errors.hospital_code?.message}
-            hint="Use the center’s demo code"
           >
-            <Input placeholder="BH-NEURO-04" {...register('hospital_code')} />
+            <Input
+              aria-required="true"
+              aria-invalid={!!errors.hospital_code}
+              placeholder="e.g. North Clinic"
+              {...register('hospital_code')}
+            />
           </Field>
           <Field
             label="Implant Category *"
@@ -186,7 +193,7 @@ export function CreateOrderModal({ close }: CreateOrderModalProps) {
           <Button variant="outline" onClick={close}>
             Cancel
           </Button>
-          <Button type="submit" disabled={mutation.isPending}>
+          <Button type="submit" disabled={mutation.isPending || !implant}>
             <CirclePlus size={17} />
             Create Manufacturing Order
           </Button>

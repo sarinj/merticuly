@@ -1,7 +1,7 @@
 import { CircleCheck, TriangleAlert } from 'lucide-react';
 import { type Implant } from '@/services/order/interface';
 import {
-  materialShortNames,
+  materialShortName,
   type Analytics,
   type Pool,
   type ResourceCode,
@@ -75,9 +75,9 @@ export function Feasibility({ data, implant }: FeasibilityProps) {
             100;
           return (
             <Badge tone="amber" key={code}>
-              <TriangleAlert size={13} /> Low {materialShortNames[code]} Stock:{' '}
-              {amount(pool.allocatable_unreserved, pool.unit)} Avail (Replenish
-              +{amount(deficit, pool.unit)} before Step {step})
+              <TriangleAlert size={13} /> Low {materialShortName(pool.name)}{' '}
+              Stock: {amount(pool.allocatable_unreserved, pool.unit)} Avail
+              (Replenish +{amount(deficit, pool.unit)} before Step {step})
             </Badge>
           );
         })}
@@ -97,7 +97,7 @@ export function Feasibility({ data, implant }: FeasibilityProps) {
                 <small>{categoryLabels[pool.category]}</small>
                 <strong className="font-mono">
                   {pool.unit === 'g'
-                    ? `${amount(quantity, pool.unit)} ${materialShortNames[pool.code]}`
+                    ? `${amount(quantity, pool.unit)} ${materialShortName(pool.name)}`
                     : `${quantity} ${pool.name}`}
                 </strong>
               </div>

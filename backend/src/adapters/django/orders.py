@@ -13,11 +13,12 @@ from ...domain.errors import InvalidFields
 from ...domain.inventory import Lot, Pool, Reservation
 from ...domain.orders import OrderStatus
 from ...models import (
-    Event, ExecutionStatus, ManufacturingOrder, MaterialConsumptionLog, MaterialLot, OCCUPIED,
-    OrderAuditEvent, OrderStepExecution, Resource, ResourceCategory, Station, StepMaterialRequirement, WorkingStep,
+    Event, ExecutionStatus, ImplantPiece, ManufacturingOrder, MaterialConsumptionLog, MaterialLot, OCCUPIED,
+    OrderAuditEvent, OrderStepExecution, Resource, ResourceCategory, Station, WorkingStep,
 )
 from .inventory import LockedBalances
-from .records import get_row
+from .recipes import current_requirements, recipe_rows, step_quantities
+from .records import get_row, latest_hold_ids
 
 
 class DjangoOrderSession(LockedBalances):
@@ -29,10 +30,17 @@ class DjangoOrderSession(LockedBalances):
                     .order_by(Length("order_code").desc(), "-order_code").values_list("order_code", flat=True).first())
             number = int(last.rsplit("-", 1)[1]) + 1 if last else 1
             order_code = f"{prefix}{number:03}"
+        piece = ImplantPiece.objects.select_for_update().filter(code=intake.implant_category, is_active=True).first()
+        if piece is None:
+            raise InvalidFields({"implant_category": "Select an active implant piece."})
+        snapshot = recipe_rows(current_requirements().filter(implant=piece))
+        if not any(row["step_sequence"] == 5 and row["resource_code"] == "UDI_KIT" for row in snapshot):
+            raise InvalidFields({"implant_category": "Add the UDI kit to the final step before creating an order."})
         self.order = ManufacturingOrder.objects.create(
             order_code=order_code, current_step=self.step, created_at=at,
             case_reference=intake.case_reference, hospital_code=intake.hospital_code,
-            implant_category=intake.implant_category, target_delivery_date=intake.target_delivery_date,
+            implant_category=piece.code, implant_name=piece.name, recipe_revision=piece.revision,
+            recipe_snapshot=snapshot, target_delivery_date=intake.target_delivery_date,
             priority=intake.priority,
         )
         return OrderRef(self.order.order_code, OrderStatus(self.order.status))
@@ -63,10 +71,8 @@ class DjangoOrderSession(LockedBalances):
         occupied = set(self.step.executions.filter(status__in=OCCUPIED).values_list("station_code", flat=True))
         return StationCapacity(station.is_down, occupied, self.step.max_concurrent_capacity)
 
-    def recipe(self) -> dict[str, Decimal]:
-        return dict(StepMaterialRequirement.objects.filter(
-            step=self.step, implant_category=self.order.implant_category,
-        ).values_list("resource__code", "baseline_quantity"))
+    def recipe(self, timing: str | None = None) -> dict[str, Decimal]:
+        return step_quantities(self.order, self.step, timing)
 
     def lock_materials(self, codes: Collection[str]) -> list[tuple[Pool, list[Lot]]]:
         pools = list(Resource.objects.select_for_update().filter(code__in=codes).order_by("pk"))
@@ -106,6 +112,7 @@ class DjangoOrderSession(LockedBalances):
     def last_consumed_raw_lot(self) -> str:
         return (self.order.consumption_logs.filter(
             resource__category=ResourceCategory.RAW_BIOMATERIAL, quantity_consumed__gt=0,
+            step_execution__status=ExecutionStatus.COMPLETED,
         ).order_by("-logged_at", "-step_execution_id", "pk").values_list("lot_number_snapshot", flat=True).first() or "")
 
     def hold_execution(self, reason: str, actor: Actor) -> None:
@@ -115,6 +122,9 @@ class DjangoOrderSession(LockedBalances):
         execution.held_by_id = actor.id
         execution.held_by_operator = actor.code
         execution.save()
+
+    def current_hold_id(self) -> int | None:
+        return latest_hold_ids(self.order.pk, self.step.pk).first()
 
     def resume_execution(self) -> None:
         execution = self.execution

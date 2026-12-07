@@ -6,7 +6,8 @@ import { AppProvider } from '@/components/providers/AppProvider';
 import '@/styles/globals.css';
 
 export const metadata: Metadata = {
-  title: 'Meticuly MES',
+  title: 'Meticuly',
+  icons: { icon: '/brand/meticuly-icon.png' },
   description:
     'Manufacturing orders, step reservations, inventory and traceability.',
 };

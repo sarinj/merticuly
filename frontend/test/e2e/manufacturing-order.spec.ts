@@ -14,18 +14,33 @@ test('a PEEK order advances through five stages and posts actual quantities by l
 
   await page.getByRole('link', { name: 'Resource & Inventory' }).click();
   await page.getByRole('button', { name: 'New Manufacturing Order' }).click();
-  await drawer.getByPlaceholder('CASE-TH-4092').fill('CASE-TH-9501');
-  await drawer.getByPlaceholder('BH-NEURO-04').fill('BH-NEURO-04');
+  const reference = drawer.getByRole('textbox', {
+    name: /Synthetic Case Reference/,
+  });
+  const hospital = drawer.getByRole('textbox', {
+    name: /Surgeon \/ Hospital Code/,
+  });
   await drawer.getByRole('combobox', { name: 'Implant Category' }).click();
   await page.getByRole('option', { name: 'PEEK Cranial Prosthesis' }).click();
   await drawer
     .getByRole('button', { name: /Target Surgical Delivery Date/ })
     .click();
   await page.getByRole('button', { name: /^Today,/ }).click();
-  await drawer
-    .getByRole('button', { name: 'Create Manufacturing Order' })
-    .click();
-  await expect(drawer).toHaveAccessibleDescription(/CASE-TH-9501/);
+  const create = drawer.getByRole('button', {
+    name: 'Create Manufacturing Order',
+  });
+  await reference.fill('   ');
+  await create.click();
+  await expect(
+    drawer.getByText('Enter a synthetic case reference.')
+  ).toBeVisible();
+  await expect(
+    drawer.getByText('Enter a surgeon or hospital code.')
+  ).toBeVisible();
+  await reference.fill('Demo 17 / left-side #B');
+  await hospital.fill('X');
+  await create.click();
+  await expect(drawer).toHaveAccessibleDescription(/Demo 17 \/ left-side #B/);
   const orderCode = await drawer
     .getByRole('heading', { level: 2 })
     .getByText(/^ORD-\d{4}-\d+$/)

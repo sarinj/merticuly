@@ -14,7 +14,7 @@ class WorkingStep(models.Model):
         ordering = ["sequence_number"]
         constraints = [
             models.CheckConstraint(condition=Q(sequence_number__range=(1, 5)), name="valid_step_sequence"),
-            models.CheckConstraint(condition=Q(max_concurrent_capacity__gt=0), name="positive_step_capacity"),
+            models.CheckConstraint(condition=Q(max_concurrent_capacity__gte=0), name="nonnegative_step_capacity"),
         ]
 
 

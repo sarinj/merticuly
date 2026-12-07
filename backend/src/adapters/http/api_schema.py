@@ -1,7 +1,7 @@
 from drf_spectacular.utils import OpenApiExample, OpenApiParameter, extend_schema_serializer
 from rest_framework import serializers as fields
 
-from ...models import Event, ExecutionStatus, Implant, Priority, ResourceCategory, ResourceCode, Status
+from ...models import Event, ExecutionStatus, Priority, ResourceCategory, Status
 from ...domain.inventory import MOVEMENT_KINDS
 
 
@@ -42,7 +42,7 @@ class Step(fields.Serializer):
 
 
 class Pool(fields.Serializer):
-    code = fields.ChoiceField(choices=ResourceCode)
+    code = fields.CharField(max_length=20)
     name = fields.CharField()
     category = fields.ChoiceField(choices=ResourceCategory)
     unit = fields.ChoiceField(choices=("g", "units"))
@@ -63,8 +63,9 @@ class LotOption(fields.Serializer):
 
 
 class Requirement(fields.Serializer):
+    timing = fields.ChoiceField(choices=["START", "COMPLETE"])
     allocatable_unreserved = fields.FloatField()
-    resource_code = fields.ChoiceField(choices=ResourceCode)
+    resource_code = fields.CharField(max_length=20)
     name = fields.CharField()
     unit = fields.ChoiceField(choices=("g", "units"))
     category = fields.ChoiceField(choices=ResourceCategory)
@@ -85,6 +86,7 @@ class StepExecution(fields.Serializer):
     queued_at = fields.DateTimeField()
     started_at = fields.DateTimeField(allow_null=True)
     completed_at = fields.DateTimeField(allow_null=True)
+    hold_id = fields.IntegerField(allow_null=True, help_text="The current quality hold's audit event ID.")
     hold_reason = fields.CharField()
     held_by_operator = fields.CharField()
     qa_verified = fields.BooleanField()
@@ -93,10 +95,11 @@ class StepExecution(fields.Serializer):
 
 
 class Order(fields.Serializer):
+    primary_material_name = fields.CharField(allow_null=True)
     order_code = fields.CharField()
     case_reference = fields.CharField()
     hospital_code = fields.CharField()
-    implant_category = fields.ChoiceField(choices=Implant)
+    implant_category = fields.CharField(max_length=20)
     implant_name = fields.CharField()
     priority = fields.ChoiceField(choices=Priority)
     status = fields.ChoiceField(choices=Status)
@@ -121,7 +124,8 @@ class StepProgress(Step):
 
 
 class AuditLot(fields.Serializer):
-    resource_code = fields.ChoiceField(choices=ResourceCode)
+    name = fields.CharField()
+    resource_code = fields.CharField(max_length=20)
     unit = fields.ChoiceField(choices=("g", "units"))
     lot_number = fields.CharField()
     quantity = fields.FloatField()
@@ -162,7 +166,13 @@ class OrderFacets(fields.Serializer):
     dispatched = fields.IntegerField()
 
 
+class ImplantOption(fields.Serializer):
+    code = fields.CharField()
+    name = fields.CharField()
+
+
 class OrdersPage(Page):
+    implant_options = ImplantOption(many=True)
     results = Order(many=True)
     facets = OrderFacets()
 
@@ -179,7 +189,7 @@ class FloorStep(Step):
 
 
 class ReservationSummary(fields.Serializer):
-    code = fields.ChoiceField(choices=ResourceCode)
+    code = fields.CharField(max_length=20)
     name = fields.CharField()
     unit = fields.ChoiceField(choices=("g", "units"))
     reserved_quantity = fields.FloatField()
@@ -191,6 +201,12 @@ class Dashboard(fields.Serializer):
     active_count = fields.IntegerField()
     on_schedule_count = fields.IntegerField()
     overdue_count = fields.IntegerField()
+    urgent_case_count = fields.IntegerField(
+        help_text="Distinct urgent hospital cases with active orders due today or tomorrow in the shop's time zone."
+    )
+    hold_count = fields.IntegerField(help_text="Active orders on quality hold.")
+    stock_locked_count = fields.IntegerField(help_text="Queued orders with insufficient material to start the current step.")
+    qc_passed_count = fields.IntegerField(help_text="Dispatched orders with a verified, completed QC inspection.")
     stage_counts = fields.ListField(child=fields.IntegerField())
     active_reservations_summary = ReservationSummary(many=True)
     dispatched_count = fields.IntegerField()
@@ -231,7 +247,7 @@ class InventoryPool(Pool):
 
 
 class MaterialBreakdown(fields.Serializer):
-    resource_code = fields.ChoiceField(choices=ResourceCode)
+    resource_code = fields.CharField(max_length=20)
     name = fields.CharField()
     unit = fields.ChoiceField(choices=("g", "units"))
     consumed = fields.FloatField()
@@ -246,11 +262,12 @@ class StepBreakdown(fields.Serializer):
 
 class RecipeRequirement(fields.Serializer):
     step_sequence = fields.IntegerField()
-    resource_code = fields.ChoiceField(choices=ResourceCode)
+    resource_code = fields.CharField(max_length=20)
     baseline_quantity = fields.FloatField()
 
 
 class InventoryAnalytics(fields.Serializer):
+    implant_options = ImplantOption(many=True)
     resource_pools = InventoryPool(many=True)
     step_breakdown = StepBreakdown(many=True)
     recipe_matrix = fields.DictField(child=RecipeRequirement(many=True))
@@ -261,7 +278,7 @@ class LedgerEntry(fields.Serializer):
     logged_at = fields.DateTimeField()
     order_code = fields.CharField()
     step = Step()
-    resource_code = fields.ChoiceField(choices=ResourceCode)
+    resource_code = fields.CharField(max_length=20)
     resource_name = fields.CharField()
     unit = fields.ChoiceField(choices=("g", "units"))
     quantity_consumed = fields.FloatField()

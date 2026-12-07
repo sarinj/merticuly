@@ -14,6 +14,16 @@ class Implant(models.TextChoices):
     CRANIAL_PEEK = "CRANIAL_PEEK", "PEEK Cranial Prosthesis"
 
 
+class ImplantPiece(models.Model):
+    code = models.CharField(max_length=20, unique=True)
+    name = models.CharField(max_length=100)
+    is_active = models.BooleanField(default=True)
+    revision = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        ordering = ["id"]
+
+
 class Status(models.TextChoices):
     QUEUED = OrderStatus.QUEUED.value, OrderStatus.QUEUED.label
     IN_PROGRESS = OrderStatus.IN_PROGRESS.value, OrderStatus.IN_PROGRESS.label
@@ -51,9 +61,12 @@ class Event(models.TextChoices):
 
 class ManufacturingOrder(models.Model):
     order_code = models.CharField(max_length=32, unique=True)
-    case_reference = models.CharField(max_length=12, db_index=True)
-    hospital_code = models.CharField(max_length=24)
-    implant_category = models.CharField(max_length=20, choices=Implant)
+    case_reference = models.TextField()
+    hospital_code = models.TextField()
+    implant_category = models.CharField(max_length=20)
+    implant_name = models.CharField(max_length=100)
+    recipe_revision = models.PositiveIntegerField(default=1)
+    recipe_snapshot = models.JSONField(default=list)
     priority = models.CharField(max_length=8, choices=Priority, default=Priority.STANDARD)
     status = models.CharField(max_length=12, choices=Status, default=Status.QUEUED)
     current_step = models.ForeignKey(WorkingStep, on_delete=models.PROTECT, related_name="current_orders")
@@ -105,7 +118,7 @@ class OrderAuditEvent(models.Model):
     operator_code_snapshot = models.CharField(max_length=32, blank=True)
     title = models.CharField(max_length=100)
     detail = models.TextField()
-    resource_summary_badge = models.CharField(max_length=240, blank=True)
+    resource_summary_badge = models.TextField(blank=True)
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
 
     class Meta:

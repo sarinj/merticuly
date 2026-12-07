@@ -15,8 +15,9 @@ export const getResourceLedger = (
 ) => get<Page<StockMovement>>('resources/movements/', { params, signal });
 
 export const replenishResource = (
-  input: z.output<typeof replenishResourceSchema>
+  input: z.output<ReturnType<typeof replenishResourceSchema>>
 ) => postAsOperator('resources/replenish/', input);
 
-export const adjustStock = (input: z.output<typeof adjustStockSchema>) =>
-  postAsOperator('resources/adjust/', input);
+export const adjustStock = (
+  input: z.output<ReturnType<typeof adjustStockSchema>>
+) => postAsOperator('resources/adjust/', input);

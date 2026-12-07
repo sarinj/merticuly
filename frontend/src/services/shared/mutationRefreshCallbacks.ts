@@ -12,9 +12,10 @@ export function mutationRefreshCallbacks(queryClient: QueryClient) {
           'stock_deficit',
           'invalid_state',
           'stale_stock',
+          'stale_recipe',
         ].includes(error.code ?? '')
       ) {
-        void queryClient.invalidateQueries();
+        return queryClient.invalidateQueries();
       }
     },
   };

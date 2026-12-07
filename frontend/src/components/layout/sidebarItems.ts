@@ -9,7 +9,7 @@ import {
 interface SidebarItem {
   href: string;
   label: string;
-  icon: LucideIcon;
+  icon: LucideIcon | string;
 }
 
 export const sidebarItems: readonly SidebarItem[] = [
@@ -17,4 +17,9 @@ export const sidebarItems: readonly SidebarItem[] = [
   { href: '/pipeline', label: 'Production Pipeline', icon: ChartNoAxesColumn },
   { href: '/orders', label: 'Orders Directory', icon: ClipboardList },
   { href: '/resources', label: 'Resource & Inventory', icon: Archive },
+  {
+    href: '/settings',
+    label: 'Settings',
+    icon: '/figma/settings/settings.svg',
+  },
 ];

@@ -3,7 +3,7 @@ import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowRight, CirclePause, Plus, Undo2, X } from 'lucide-react';
 import type { z } from 'zod';
-import { materialShortNames } from '@/services/resource/interface';
+import { materialShortName } from '@/services/resource/interface';
 import type { Execution, OrderDetail } from '@/services/order/interface';
 import {
   useCompleteStepMutation,
@@ -80,7 +80,9 @@ export function CompleteStep({ order, execution }: CompleteStepProps) {
   const requirements = execution.requirements ?? [];
   const sequence = order.current_step.sequence_number;
   const final = sequence === 5;
-  const schema = final ? dispatchSchema : completeStepSchema;
+  const schema = final
+    ? dispatchSchema(requirements)
+    : completeStepSchema(requirements);
   const mutation = useCompleteStepMutation(order.order_code);
   const {
     register,
@@ -90,13 +92,36 @@ export function CompleteStep({ order, execution }: CompleteStepProps) {
   } = useForm<z.input<typeof schema>, unknown, z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: {
-      consumptions: requirements.flatMap((row) =>
-        Object.entries(row.reserved_lots).map(([lot, quantity]) => ({
-          resource_code: row.resource_code,
-          lot_number: lot,
-          actual_quantity: Number(quantity),
-        }))
-      ),
+      consumptions: requirements.flatMap((row) => {
+        const reserved = Object.entries(row.reserved_lots);
+        if (reserved.length)
+          return reserved.map(([lot, value]) => ({
+            resource_code: row.resource_code,
+            lot_number: lot,
+            actual_quantity: Number(value),
+          }));
+        let remaining = Number(row.baseline_quantity);
+        const allocations = [];
+        for (const lot of row.lot_options ?? []) {
+          if (!remaining) break;
+          const quantity = Math.min(remaining, Number(lot.deductible_quantity));
+          allocations.push({
+            resource_code: row.resource_code,
+            lot_number: lot.lot_number,
+            actual_quantity: quantity,
+          });
+          remaining = Math.round((remaining - quantity) * 100) / 100;
+        }
+        return allocations.length
+          ? allocations
+          : [
+              {
+                resource_code: row.resource_code,
+                lot_number: '',
+                actual_quantity: 0,
+              },
+            ];
+      }),
     },
   });
   const { fields, append, remove } = useFieldArray({
@@ -161,7 +186,7 @@ export function CompleteStep({ order, execution }: CompleteStepProps) {
               {requirements
                 .map(
                   (material) =>
-                    `${amount(material.reserved_quantity ?? material.baseline_quantity, material.unit)} ${materialShortNames[material.resource_code]}`
+                    `${amount(material.reserved_quantity ?? material.baseline_quantity, material.unit)} ${materialShortName(material.name)}`
                 )
                 .join(' · ')}
             </strong>

@@ -29,20 +29,26 @@ export function AppSidebar() {
       <SidebarHeader>
         <Link
           href="/"
+          aria-label="Meticuly home"
           className={cn(
-            'flex min-h-16 items-center gap-2 border-b border-line px-4',
+            'flex min-h-16 items-center border-b border-line px-4',
             'narrow:justify-center narrow:p-0 mobile:min-h-[52px] mobile:w-14 mobile:border-b-0'
           )}
         >
-          <span className="grid size-9 place-items-center rounded-md bg-primary">
-            <Image src="/figma/mark.svg" width={20} height={20} alt="" />
-          </span>
-          <span className="narrow:sr-only">
-            <strong className="block text-base/[18px] font-[650]">
-              Meticuly
-            </strong>
-            <small className="block font-mono leading-4 text-muted">MES</small>
-          </span>
+          <Image
+            src="/brand/meticuly-logo.png"
+            width={154}
+            height={31}
+            alt=""
+            className="h-auto narrow:hidden"
+          />
+          <Image
+            src="/brand/meticuly-icon.png"
+            width={44}
+            height={44}
+            alt=""
+            className="hidden narrow:block"
+          />
         </Link>
       </SidebarHeader>
       <SidebarContent className="mobile:flex-none">
@@ -66,7 +72,13 @@ export function AppSidebar() {
                       href={href}
                       aria-current={isActive ? 'page' : undefined}
                     >
-                      <Icon className="size-5 shrink-0" aria-hidden="true" />
+                      {typeof Icon === 'string' ? (
+                        <span className="grid size-5 shrink-0 place-items-center">
+                          <Image src={Icon} alt="" width={17} height={17} />
+                        </span>
+                      ) : (
+                        <Icon className="size-5 shrink-0" aria-hidden="true" />
+                      )}
                       <span className="narrow:sr-only">{label}</span>
                     </Link>
                   </SidebarMenuButton>

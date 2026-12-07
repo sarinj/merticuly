@@ -8,16 +8,14 @@ export enum Status {
   DISPATCHED = 'DISPATCHED',
 }
 
-export const implants = {
-  CRANIAL_TI: 'Custom Titanium Cranial Plate',
-  MANDIBULAR_TI: 'Mandibular Reconstruction Plate',
-  ORBITAL_TI: 'Orbital Floor Mesh Implant',
-  CRANIAL_PEEK: 'PEEK Cranial Prosthesis',
-};
-
-export type Implant = keyof typeof implants;
+export type Implant = string;
+export interface ImplantOption {
+  code: Implant;
+  name: string;
+}
 
 export interface Requirement {
+  timing: 'START' | 'COMPLETE';
   allocatable_unreserved: Quantity;
   resource_code: ResourceCode;
   name: string;
@@ -42,6 +40,7 @@ export interface Execution {
   station_code: string;
   queued_at: string;
   started_at: string | null;
+  hold_id: number | null;
   hold_reason: string;
   held_by_operator: string;
   qa_verified: boolean;
@@ -54,6 +53,7 @@ export interface Order {
   hospital_code: string;
   implant_category: Implant;
   implant_name: string;
+  primary_material_name: string | null;
   priority: 'URGENT' | 'STANDARD';
   status: Status;
   current_step: Step;
@@ -84,6 +84,7 @@ export interface OrderAuditEvent {
   station_code: string | null;
   lots: {
     resource_code: ResourceCode;
+    name: string;
     lot_number: string;
     quantity: Quantity;
     unit: Unit;
@@ -93,6 +94,7 @@ export interface OrderAuditEvent {
 }
 
 export type OrdersPage = Page<Order> & {
+  implant_options: ImplantOption[];
   facets: Record<
     'all' | 'in_progress' | 'hold' | 'queued' | 'dispatched',
     number

@@ -140,10 +140,23 @@ def group_consumption(
     grouped = defaultdict(list)
     for row in rows:
         if row.actual_quantity < 0:
-            raise InvalidFields({"consumptions": "Submit nonnegative quantities for each reserved resource."})
+            raise InvalidFields({"consumptions": "Submit nonnegative quantities for each recipe material."})
         grouped[row.resource_code].append(row)
     if grouped.keys() != reserved.keys():
-        raise InvalidFields({"consumptions": "Submit nonnegative quantities for each reserved resource."})
+        raise InvalidFields({"consumptions": "Submit nonnegative quantities for each recipe material."})
+    return dict(grouped)
+
+
+def group_rework_consumption(
+    rows: Iterable[Consumption], recipe: Mapping[str, Decimal],
+) -> dict[str, list[Consumption]]:
+    grouped = defaultdict(list)
+    for row in rows:
+        if row.resource_code not in recipe:
+            raise InvalidFields({"consumptions": "Choose a material from the held step's recipe."})
+        if not row.lot_number or row.actual_quantity <= 0:
+            raise InvalidFields({"consumptions": "Choose a lot and enter a positive quantity for each used material."})
+        grouped[row.resource_code].append(row)
     return dict(grouped)
 
 
@@ -171,16 +184,16 @@ def lot_deductions(
 
 
 def release_reservation(pool: Pool, lots: Sequence[Lot], reservation: Reservation) -> None:
-    reserved = reservation.lots[pool.code]
+    reserved = reservation.lots.get(pool.code, {})
     for lot in lots:
         lot.reserved_quantity -= reserved.get(lot.lot_number, ZERO)
-    pool.reserved_quantity -= reservation.quantities[pool.code]
+    pool.reserved_quantity -= reservation.quantities.get(pool.code, ZERO)
 
 
 def consume_pool(
     pool: Pool, lots: Sequence[Lot], rows: Sequence[Consumption], reservation: Reservation,
 ) -> dict[str, Decimal]:
-    allocation = lot_deductions(pool, lots, rows, reservation.lots[pool.code])
+    allocation = lot_deductions(pool, lots, rows, reservation.lots.get(pool.code, {}))
     release_reservation(pool, lots, reservation)
     for lot in lots:
         lot.consumed_total += allocation.get(lot.lot_number, ZERO)

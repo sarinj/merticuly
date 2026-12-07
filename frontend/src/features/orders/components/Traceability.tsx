@@ -26,8 +26,15 @@ export function Traceability({ order }: TraceabilityProps) {
     [Status.IN_PROGRESS]: execution && (
       <CompleteStep order={order} execution={execution} />
     ),
-    [Status.ON_HOLD]: execution && (
-      <ResolveHold order={order} execution={execution} />
+    [Status.ON_HOLD]: execution?.hold_id ? (
+      <ResolveHold
+        key={execution.hold_id}
+        order={order}
+        execution={execution}
+        holdId={execution.hold_id}
+      />
+    ) : (
+      <p role="status">Waiting for the current quality hold details.</p>
     ),
     [Status.DISPATCHED]: (
       <section
@@ -42,7 +49,7 @@ export function Traceability({ order }: TraceabilityProps) {
           <BadgeCheck size={20} /> UDI Generated &amp; Dispatched
         </h3>
         <strong className="font-mono">{order.udi_code}</strong>
-        <p>
+        <p className="[overflow-wrap:anywhere]">
           {order.hospital_code} ·{' '}
           {completed && (
             <time

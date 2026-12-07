@@ -25,18 +25,15 @@ export function ReplenishResourceModal({
   pools,
   close,
 }: ReplenishResourceModalProps) {
+  const schema = replenishResourceSchema(pools);
   const mutation = useReplenishResourceMutation();
   const {
     register,
     handleSubmit,
     control,
     formState: { errors },
-  } = useForm<
-    z.input<typeof replenishResourceSchema>,
-    unknown,
-    z.infer<typeof replenishResourceSchema>
-  >({
-    resolver: zodResolver(replenishResourceSchema),
+  } = useForm<z.input<typeof schema>, unknown, z.infer<typeof schema>>({
+    resolver: zodResolver(schema),
     defaultValues: {
       resource_code: pools[0]?.code,
       lot_number: '',

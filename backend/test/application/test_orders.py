@@ -3,9 +3,9 @@ from decimal import Decimal
 import pytest
 
 from src.bootstrap import orders
-from src.domain.errors import Conflict
+from src.domain.errors import Conflict, InvalidFields
 from src.models import Event, ExecutionStatus, Resource, Status
-from test.support import PACK, PEEK, TI, UDI, actor, finish, order, pool, prepare_split_order
+from test.support import PACK, PEEK, TI, UDI, actor, finish, latest_hold_id, order, pool, prepare_split_order
 
 
 pytestmark = pytest.mark.usefixtures("seeded")
@@ -46,16 +46,25 @@ def test_final_step_dispatches_once():
     assert dispatched.consumption_logs.get(step__sequence_number=5, resource__code=UDI).lot_number_snapshot == "LOT-UDI-2609"
 
 
+def test_hold_resolution_requires_a_reviewed_hold_id():
+    held = order(81)
+    with pytest.raises(InvalidFields):
+        orders.resolve_hold(held.order_code, "RESUME", actor("OP-QC-03"), hold_id=None)
+    held.refresh_from_db()
+    assert held.status == Status.ON_HOLD
+
+
 def test_hold_resume_and_rework_preserve_consumption_and_attempts():
     held = order(81)
     before = list(Resource.objects.values_list("consumed_total", "reserved_quantity"))
     log_ids = set(held.consumption_logs.values_list("pk", flat=True))
-    orders.resolve_hold(held.order_code, "RESUME", actor("OP-QC-03"))
+    orders.resolve_hold(held.order_code, "RESUME", actor("OP-QC-03"), hold_id=latest_hold_id(held))
     assert held.step_executions.get(status=Status.IN_PROGRESS).station_code == "Zeiss CMM #01"
     assert list(Resource.objects.values_list("consumed_total", "reserved_quantity")) == before
     orders.hold_order(held.order_code, "Variance still present", actor("OP-QC-03"))
     assert list(Resource.objects.values_list("consumed_total", "reserved_quantity")) == before
-    orders.resolve_hold(held.order_code, "REWORK", actor("OP-QC-03"), 2, "Revise fixation geometry")
+    orders.resolve_hold(held.order_code, "REWORK", actor("OP-QC-03"), 2, "Revise fixation geometry",
+                        hold_id=latest_hold_id(held), consumptions=[])
     held.refresh_from_db()
     reworked = held
     assert reworked.status == Status.QUEUED
@@ -72,7 +81,8 @@ def test_rework_releases_held_pack_without_refunding_raw_material():
     pool_before = pool(PEEK).consumed_total
     orders.hold_order(current.order_code, "Check sterilization cycle", actor("OP-QC-03"))
     assert pool(PACK).reserved_quantity == 1
-    orders.resolve_hold(current.order_code, "REWORK", actor("OP-QC-03"), 2, "Repeat fabrication")
+    orders.resolve_hold(current.order_code, "REWORK", actor("OP-QC-03"), 2, "Repeat fabrication",
+                        hold_id=latest_hold_id(current), consumptions=[])
     current.refresh_from_db()
     reworked = current
     assert reworked.step_executions.get(status=Status.QUEUED).attempt_number == 2
@@ -86,7 +96,8 @@ def test_rework_releases_stock_across_every_reserved_lot():
     current = prepare_split_order()
     orders.hold_order(current.order_code, "Review printer setup", actor("OP-QC-03"))
     assert pool(TI).unreserved_available == 2
-    orders.resolve_hold(current.order_code, "REWORK", actor("OP-QC-03"), 1, "Repeat design")
+    orders.resolve_hold(current.order_code, "REWORK", actor("OP-QC-03"), 1, "Repeat design",
+                        hold_id=latest_hold_id(current), consumptions=[])
     assert pool(TI).unreserved_available == 50
     assert pool(TI).lots.get(lot_number="LOT-TI-SPLIT").reserved_quantity == 0
     assert pool(TI).lots.get(lot_number="LOT-TI-26119A").reserved_quantity == 48

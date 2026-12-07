@@ -1,7 +1,7 @@
 'use client';
 
 import { Search } from 'lucide-react';
-import { implants, Status } from '@/services/order/interface';
+import { Status } from '@/services/order/interface';
 import { useOrdersDirectory } from '../hooks/useOrdersDirectory';
 import { Input } from '@/components/ui/input';
 import { SelectControl } from '@/components/ui/select';
@@ -104,10 +104,12 @@ export function OrdersDirectory({ initialSearch }: OrdersDirectoryProps) {
             onValueChange={changeImplant}
             options={[
               { value: 'all', label: 'All Categories' },
-              ...Object.entries(implants).map(([value, label]) => ({
-                value,
-                label,
-              })),
+              ...(data?.implant_options ?? []).map(
+                ({ code: value, name: label }) => ({
+                  value,
+                  label,
+                })
+              ),
             ]}
           />
         </div>

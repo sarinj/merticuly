@@ -1,5 +1,5 @@
 import {
-  materialShortNames,
+  materialShortName,
   type ResourceCode,
 } from '@/services/resource/interface';
 import {
@@ -20,6 +20,7 @@ export function TimelineEntry({ event, order }: TimelineEntryProps) {
   const started = event.event_type === 'STEP_STARTED';
   const finished = event.event_type === 'STEP_COMPLETED';
   const created = event.event_type === 'ORDER_CREATED';
+  const reworked = event.event_type === 'SENT_TO_REWORK';
   const sequence = event.step?.sequence_number;
   const stepName =
     sequence === 1
@@ -36,25 +37,32 @@ export function TimelineEntry({ event, order }: TimelineEntryProps) {
         ? 'Manufacturing Order Created'
         : event.title;
   const timestamp = ictTimestamp(event.created_at);
-  const totals = new Map<ResourceCode, { quantity: number; unit: Unit }>();
+  const totals = new Map<
+    ResourceCode,
+    { quantity: number; unit: Unit; name: string }
+  >();
   for (const lot of event.lots) {
     totals.set(lot.resource_code, {
       quantity:
         (totals.get(lot.resource_code)?.quantity ?? 0) + Number(lot.quantity),
       unit: lot.unit,
+      name: lot.name,
     });
   }
   const summary = Array.from(
     totals,
-    ([code, { quantity, unit }]) =>
-      `${amount(quantity, unit)} ${materialShortNames[code]}`
+    ([, { quantity, unit, name }]) =>
+      `${amount(quantity, unit)} ${materialShortName(name)}`
   ).join(' · ');
   const split = event.lots.length > 1;
   const actor = event.operator_name;
   const detail = created ? (
     <>
-      Case <span className="font-mono">{order.case_reference}</span> ·{' '}
-      {order.priority === 'URGENT' ? 'Urgent Surgery' : 'Standard'}
+      Case{' '}
+      <span className="font-mono [overflow-wrap:anywhere]">
+        {order.case_reference}
+      </span>{' '}
+      · {order.priority === 'URGENT' ? 'Urgent Surgery' : 'Standard'}
       {actor && ` · ${actor}`}
     </>
   ) : started && event.station_code ? (
@@ -92,10 +100,11 @@ export function TimelineEntry({ event, order }: TimelineEntryProps) {
     <>
       {event.detail}
       {actor && ` · ${actor}`}
-      {event.event_type === 'RETURNED_TO_QUEUE' && summary && (
+      {(event.event_type === 'RETURNED_TO_QUEUE' || reworked) && summary && (
         <>
           {' '}
-          · Released <span className="font-mono">{summary}</span>
+          · {reworked ? 'Used or scrapped' : 'Released'}{' '}
+          <span className="font-mono">{summary}</span>
           {!split && ` from ${event.lots[0].lot_number}`}
         </>
       )}

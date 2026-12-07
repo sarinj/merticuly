@@ -73,7 +73,7 @@ def step_is_bottleneck(
 ) -> bool:
     if not has_queue:
         return False
-    if has_deficit or (station_codes and station_codes <= (held | down)):
+    if has_deficit or capacity == 0 or station_codes <= (held | down):
         return True
     full = len(occupied) >= capacity or (bool(station_codes) and station_codes <= occupied)
     return full and has_priority_queue

@@ -1,16 +1,16 @@
 import { ArrowRight } from 'lucide-react';
-import { materialShortNames } from '@/services/resource/interface';
+import { materialShortName } from '@/services/resource/interface';
 import { Status, type Order } from '@/services/order/interface';
 import { useOpenOrder } from '@/hooks/useOpenOrder';
 import { Button } from '@/components/ui/button';
 import { amount, Badge, Elapsed, stageTone } from '@/components/ui/mes';
 import { cn } from '@/lib/utils';
 
-const implantShort = {
-  CRANIAL_TI: 'Cranial Plate',
-  MANDIBULAR_TI: 'Mandibular Plate',
-  ORBITAL_TI: 'Orbital Floor Mesh',
-  CRANIAL_PEEK: 'PEEK Prosthesis',
+const implantShort: Record<string, string> = {
+  'Custom Titanium Cranial Plate': 'Cranial Plate',
+  'Mandibular Reconstruction Plate': 'Mandibular Plate',
+  'Orbital Floor Mesh Implant': 'Orbital Floor Mesh',
+  'PEEK Cranial Prosthesis': 'PEEK Prosthesis',
 };
 
 interface PipelineOrderProps {
@@ -68,7 +68,10 @@ export function PipelineOrder({
         >
           {order.order_code}
         </button>{' '}
-        · {implantShort[order.implant_category]}
+        ·{' '}
+        {Object.hasOwn(implantShort, order.implant_name)
+          ? implantShort[order.implant_name]
+          : order.implant_name}
       </div>
       <div
         className={cn(
@@ -104,10 +107,11 @@ export function PipelineOrder({
                   row.reserved_quantity ?? row.baseline_quantity,
                   row.unit
                 )}{' '}
-            {row.resource_code === 'TI_POWDER' && Number(row.deficit) > 0
+            {row.name === 'Ti-6Al-4V Powder' && Number(row.deficit) > 0
               ? 'Ti'
-              : materialShortNames[row.resource_code]}
-            {!queued && ' Reserved'}
+              : materialShortName(row.name)}
+            {!queued &&
+              (row.reserved_quantity == null ? ' On completion' : ' Reserved')}
             {Number(row.deficit) > 0 &&
               ` (−${amount(row.deficit, row.unit)} Deficit)`}
           </span>

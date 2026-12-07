@@ -1,5 +1,5 @@
+import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
 import type { FloorStep } from '@/services/pipeline/interface';
 import { cn } from '@/lib/utils';
 
@@ -7,67 +7,100 @@ interface CapacityStripProps {
   steps: FloorStep[];
 }
 
+const stepColors: Record<string, string> = {
+  'cad-design': 'text-slate-700 [&_i]:bg-slate-600',
+  'post-process': 'text-violet-700 [&_i]:bg-violet-600',
+  'qc-inspection': 'text-amber-700 [&_i]:bg-amber-500',
+  'udi-packaging': 'text-emerald-800 [&_i]:bg-emerald-600',
+};
+
+const stepLabels: Record<string, string> = {
+  'post-process': 'Post-Processing',
+  'qc-inspection': 'QC Inspection',
+};
+
 export function CapacityStrip({ steps }: CapacityStripProps) {
   return (
-    <section>
-      <div className="section-heading flex items-center justify-between gap-2 min-w-[0] [section>&]:mb-2 mobile:[section>&]:flex-wrap">
-        <h2>5-Step Sequential Pipeline Capacity</h2>
+    <section
+      aria-labelledby="dashboard-capacity-heading"
+      className="grid min-w-0 gap-2"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <h2
+          id="dashboard-capacity-heading"
+          className="text-base/6 tracking-normal"
+        >
+          5-Step Sequential Pipeline Capacity
+        </h2>
         <Link
-          className="inline-flex items-center gap-1.5 text-primary font-[650] text-[12px] whitespace-nowrap hover:underline"
+          className="inline-flex items-center gap-1 text-xs/4 font-semibold tracking-[0.2px] text-primary hover:underline"
           href="/pipeline"
         >
-          Open Process Board <ArrowRight size={15} />
+          Open Process Board
+          <Image
+            src="/figma/dashboard/open-board.svg"
+            width={16}
+            height={16}
+            alt=""
+          />
         </Link>
-      </div>
-      <div className="grid gap-2 grid-cols-[repeat(5,_minmax(0,_1fr))] mobile:grid-cols-[repeat(auto-fit,_minmax(145px,_1fr))]">
+      </header>
+      <div className="grid grid-cols-5 gap-2 compact:grid-cols-[repeat(auto-fit,minmax(145px,1fr))]">
         {steps.map((step) => {
           const occupied = step.occupied_stations.length;
-          const hasHold = step.hold_count > 0;
+          const capacity = step.max_concurrent_capacity;
+          const held = step.hold_count > 0;
+          const queued = step.queued_orders.length;
           return (
             <Link
               href={`/pipeline#${step.code}`}
-              className={cn(
-                'bg-white border border-line rounded-lg min-w-[0] block py-[15px] px-4 min-h-[106px] text-primary',
-                '[&_strong]:block [&_strong]:text-ink [&_strong]:text-[14px] [&_strong]:font-semibold',
-                '[&>small]:block [&>small]:text-slate-700 [&>small]:mt-[7px] compact:p-3',
-                !step.is_bottleneck && 'hover:border-medical-cyan',
-                !step.is_bottleneck &&
-                  !hasHold &&
-                  'first:text-muted [&:nth-child(3)]:text-violet-700 [&:nth-child(5)]:text-success',
-                step.is_bottleneck &&
-                  'border-rose-300 text-danger [&>small]:text-danger',
-                hasHold && 'text-warning [&>small]:text-warning'
-              )}
               key={step.code}
+              className={cn(
+                'grid min-w-0 content-start gap-2 rounded-lg border border-line bg-white p-4 text-primary hover:border-medical-cyan [&_i]:bg-medical-cyan',
+                stepColors[step.code],
+                {
+                  'text-amber-700 [&_i]:bg-amber-500':
+                    held && !step.is_bottleneck,
+                  'border-rose-600/50 text-rose-800 hover:border-rose-600 [&_i]:bg-rose-600':
+                    step.is_bottleneck,
+                }
+              )}
             >
-              <div className="section-heading flex items-center justify-between gap-2 min-w-[0] [section>&]:mb-2 mobile:[section>&]:flex-wrap">
-                <small>STEP {step.sequence_number}</small>
-                <span className="font-mono">{step.active_count}</span>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <span className="block text-[11px]/[14px] font-semibold tracking-[0.4px]">
+                    STEP {step.sequence_number}
+                  </span>
+                  <strong className="block text-sm/5 font-semibold text-ink">
+                    {stepLabels[step.code] ?? step.name}
+                  </strong>
+                </div>
+                <span className="font-mono text-[13px]/[18px] font-medium">
+                  {step.active_count}
+                </span>
               </div>
-              <strong>
-                {step.sequence_number === 3 ? 'Post-Processing' : step.name}
-              </strong>
-              <div className="mt-[7px] h-1.5 overflow-hidden rounded-md bg-[#eff4f9]">
+              <div
+                aria-hidden="true"
+                className="h-1.5 overflow-hidden rounded-full bg-slate-100"
+              >
                 <i
-                  className={cn(
-                    'block h-full rounded-md bg-medical-cyan',
-                    !step.is_bottleneck &&
-                      !hasHold &&
-                      '[a:first-child_&]:bg-slate-600 [a:nth-child(3)_&]:bg-violet-600 [a:nth-child(5)_&]:bg-emerald-600',
-                    step.is_bottleneck && 'bg-rose-600',
-                    hasHold && 'bg-amber-500'
-                  )}
+                  className="block h-full rounded-full"
                   style={{
-                    width: `${(occupied / step.max_concurrent_capacity) * 100}%`,
+                    width: `${capacity ? (occupied / capacity) * 100 : 0}%`,
                   }}
                 />
               </div>
-              <small className="font-mono">
-                {occupied}/{step.max_concurrent_capacity}{' '}
-                {step.hold_count ? 'Occupied' : 'Active'} ·{' '}
-                {step.hold_count ? `${step.hold_count} Hold` : ''}
-                {(!step.hold_count || step.queued_orders.length > 0) &&
-                  `${step.hold_count ? ' · ' : ''}+${step.queued_orders.length} Queued`}
+              <small
+                className={cn('font-mono text-[11px]/4 font-medium', {
+                  'text-muted': !held && !step.is_bottleneck,
+                })}
+              >
+                {capacity
+                  ? `${occupied}/${capacity} ${held ? 'Occupied' : 'Active'}`
+                  : 'No stations'}
+                {held &&
+                  ` · ${step.hold_count} ${step.hold_count === 1 ? 'Hold' : 'Holds'}`}
+                {(!held || queued > 0) && ` · +${queued} Queued`}
               </small>
             </Link>
           );

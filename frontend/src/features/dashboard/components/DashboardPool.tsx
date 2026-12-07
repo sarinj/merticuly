@@ -1,41 +1,38 @@
 import { AllocationBar, amount, Badge } from '@/components/ui/mes';
 import type { Pool } from '@/services/resource/interface';
+import type { Quantity } from '@/services/shared/interface';
 
 interface DashboardPoolProps {
   pool: Pool;
 }
 
 export function DashboardPool({ pool }: DashboardPoolProps) {
+  const balance = (value: Quantity) =>
+    pool.unit === 'units' ? Number(value) : amount(value, pool.unit);
   return (
-    <div className="dashboard-pool [&+.dashboard-pool]:mt-[15px] [&_.section-heading]:mb-1 [&_strong]:text-[13px] [&_strong]:font-semibold">
-      <div className="section-heading flex items-center justify-between gap-2 min-w-[0] [section>&]:mb-2 mobile:[section>&]:flex-wrap">
-        <strong>{pool.name}</strong>
+    <div className="grid min-w-0 gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <h3 className="text-sm/5 font-semibold">{pool.name}</h3>
         {pool.low_stock ? (
-          <Badge tone="red">Low Stock</Badge>
+          <Badge
+            tone="red"
+            className="px-1.5 font-semibold tracking-[0.4px] text-rose-800"
+          >
+            Low Stock
+          </Badge>
         ) : (
-          <small className="font-mono text-success">
+          <small className="font-mono text-[11px]/4 font-medium text-emerald-800">
             {amount(pool.unreserved_available, pool.unit)} Avail
           </small>
         )}
       </div>
       <AllocationBar pool={pool} />
-      <div className="allocation-detail flex justify-between gap-1 mt-[5px] text-[#334155] text-[11px] font-mono">
+      <div className="flex flex-wrap justify-between gap-x-1 font-mono text-[11px]/4 font-medium text-muted">
         <span>
-          {pool.unit === 'units'
-            ? Number(pool.consumed_total)
-            : amount(pool.consumed_total, pool.unit)}{' '}
-          Cons ·{' '}
-          {pool.unit === 'units'
-            ? Number(pool.reserved_quantity)
-            : amount(pool.reserved_quantity, pool.unit)}{' '}
-          Res
+          {balance(pool.consumed_total)} Cons ·{' '}
+          {balance(pool.reserved_quantity)} Res
         </span>
-        <span>
-          {pool.unit === 'units'
-            ? Number(pool.unreserved_available)
-            : amount(pool.unreserved_available, pool.unit)}{' '}
-          Avail
-        </span>
+        <span>{balance(pool.unreserved_available)} Avail</span>
       </div>
     </div>
   );

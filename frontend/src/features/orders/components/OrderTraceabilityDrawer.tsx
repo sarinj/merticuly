@@ -35,7 +35,9 @@ export function OrderTraceabilityDrawer({
         order ? (
           <>
             {order.implant_name} ·{' '}
-            <span className="font-mono">{order.case_reference}</span>
+            <span className="font-mono [overflow-wrap:anywhere]">
+              {order.case_reference}
+            </span>
           </>
         ) : undefined
       }
