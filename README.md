@@ -1,20 +1,37 @@
-# Meticuly
+## Quick start
 
-This prototype tracks manufacturing orders through five steps and records material consumption by lot.
+### Prerequisites
 
-## Run the assignment
+- Docker running with Docker Compose 2.24.4 or later
+- Ports 3000, 8000, and 5432 available
 
-With Docker running and Docker Compose 2.24.4 or later installed, run this command from the repository root. Ports 3000, 8000, and 5432 must be free.
+### Start the app
+
+From the repository root, start the app.
 
 ```sh
 docker compose up --build --wait
 ```
 
-The command builds the app, applies database migrations, loads demo data, and waits for the app to respond. Open the [dashboard](http://localhost:3000/) when it finishes. The Docker setup includes Python, Node.js, and PostgreSQL and uses built-in settings on a fresh checkout.
+The command builds the app, applies database migrations, loads demo data, and waits for the app to respond. The Docker setup includes Python, Node.js, and PostgreSQL and uses built-in settings on a fresh checkout.
+
+When the command finishes, open [localhost:3000](http://localhost:3000/) to use the app.
+
+Open [localhost:8000/api/docs/](http://localhost:8000/api/docs/) to view the API documentation.
 
 ## Run locally for development
 
-Use Python 3.12 and Node.js 22 in a POSIX shell. If the full Docker stack is running, run `docker compose down` from the repository root first to free ports 3000 and 8000.
+### Development prerequisites
+
+- Docker and available ports as listed in the [quick start prerequisites](#prerequisites)
+- Python 3.12
+- Node.js 22 with npm
+
+### Start the development servers
+
+If the full Docker stack is running, run `docker compose down` from the repository root first to free ports 3000 and 8000.
+
+If you override `POSTGRES_DB` or `POSTGRES_PORT` in a root `.env` file, export the same values in the Django terminal before running the commands. Compose reads the root `.env` file automatically. Django uses the shell environment.
 
 Run these commands from the repository root to start PostgreSQL on port 5432, install the backend dependencies, apply migrations, load demo data, and start Django.
 
@@ -26,8 +43,6 @@ python3.12 -m venv .venv
 .venv/bin/python backend/manage.py seed_demo_data
 .venv/bin/python backend/manage.py runserver
 ```
-
-If you override `POSTGRES_DB` or `POSTGRES_PORT` in a root `.env` file, export the same values in the Django terminal before running the commands. Compose reads the root `.env` file automatically. Django uses the shell environment.
 
 When Django reports that it is serving at port 8000, open a second terminal at the repository root and start Next.js.
 
@@ -41,7 +56,7 @@ Open the [dashboard](http://localhost:3000/) and verify that you can see demo or
 
 ## Run tests
 
-Start the full stack with the assignment command above. From the repository root, check for missing migrations and run the backend tests.
+Start the full stack using the [quick start](#quick-start). From the repository root, check for missing migrations and run the backend tests.
 
 ```sh
 docker compose exec backend python manage.py makemigrations --check --dry-run
