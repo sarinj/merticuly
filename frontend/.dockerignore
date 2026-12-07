@@ -4,5 +4,5 @@ node_modules
 next-env.d.ts
 *.tsbuildinfo
 test-results/
-e2e/
+test/
 playwright.config.ts

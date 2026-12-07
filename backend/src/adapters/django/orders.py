@@ -18,7 +18,7 @@ from ...models import (
 )
 from .inventory import LockedBalances
 from .recipes import current_requirements, recipe_rows, step_quantities
-from .records import get_row
+from .records import get_row, latest_hold_ids
 
 
 class DjangoOrderSession(LockedBalances):
@@ -112,6 +112,7 @@ class DjangoOrderSession(LockedBalances):
     def last_consumed_raw_lot(self) -> str:
         return (self.order.consumption_logs.filter(
             resource__category=ResourceCategory.RAW_BIOMATERIAL, quantity_consumed__gt=0,
+            step_execution__status=ExecutionStatus.COMPLETED,
         ).order_by("-logged_at", "-step_execution_id", "pk").values_list("lot_number_snapshot", flat=True).first() or "")
 
     def hold_execution(self, reason: str, actor: Actor) -> None:
@@ -121,6 +122,9 @@ class DjangoOrderSession(LockedBalances):
         execution.held_by_id = actor.id
         execution.held_by_operator = actor.code
         execution.save()
+
+    def current_hold_id(self) -> int | None:
+        return latest_hold_ids(self.order.pk, self.step.pk).first()
 
     def resume_execution(self) -> None:
         execution = self.execution

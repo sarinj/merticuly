@@ -1,5 +1,5 @@
-import { useRef } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { useId, useRef } from 'react';
+import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { z } from 'zod';
 import type { OrderDetail } from '@/services/order/interface';
@@ -7,6 +7,7 @@ import type { Resolution } from '@/services/order/orderApi';
 import { useResolveHoldMutation } from '@/services/order/query/orderMutation';
 import { Button } from '@/components/ui/button';
 import { Field, FormError } from '@/components/ui/forms';
+import { amount } from '@/components/ui/mes';
 import { Input } from '@/components/ui/input';
 import { SelectControl } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
@@ -16,6 +17,7 @@ interface HoldSignoffFormProps {
   action: Resolution['action'];
   order: OrderDetail;
   executionId: number;
+  holdId: number;
   cancel: () => void;
 }
 
@@ -23,6 +25,7 @@ export function HoldSignoffForm({
   action,
   order,
   executionId,
+  holdId,
   cancel,
 }: HoldSignoffFormProps) {
   const rework = action === 'REWORK';
@@ -32,7 +35,12 @@ export function HoldSignoffForm({
     username: username.current?.value.trim() ?? '',
     password: password.current?.value ?? '',
   }));
-  const schema = reworkOrderSchema(order.current_step.sequence_number);
+  const requirements = order.current_execution?.requirements ?? [];
+  const schema = reworkOrderSchema(
+    order.current_step.sequence_number,
+    requirements
+  );
+  const unusedErrorId = useId();
   const {
     register,
     handleSubmit,
@@ -40,8 +48,23 @@ export function HoldSignoffForm({
     formState: { errors },
   } = useForm<z.input<typeof schema>, unknown, z.output<typeof schema>>({
     resolver: rework ? zodResolver(schema) : undefined,
-    defaultValues: { target_step_sequence: '' },
+    defaultValues: {
+      target_step_sequence: '',
+      stock_unused: false,
+      consumptions: requirements.flatMap((material) =>
+        (material.lot_options ?? []).map((lot) => ({
+          resource_code: material.resource_code,
+          lot_number: lot.lot_number,
+          actual_quantity: 0,
+        }))
+      ),
+    },
   });
+
+  const { fields: lots } = useFieldArray({ control, name: 'consumptions' });
+  const stockUnused = useWatch({ control, name: 'stock_unused' });
+  const recorded = useWatch({ control, name: 'consumptions' });
+  const hasUsage = recorded.some((lot) => Number(lot.actual_quantity) > 0);
 
   return (
     <form
@@ -49,8 +72,13 @@ export function HoldSignoffForm({
       onSubmit={handleSubmit((values) =>
         mutation.mutate(
           rework
-            ? { ...values, action: 'REWORK', execution_id: executionId }
-            : { action: 'RESUME', execution_id: executionId }
+            ? {
+                ...values,
+                action: 'REWORK',
+                execution_id: executionId,
+                hold_id: holdId,
+              }
+            : { action: 'RESUME', execution_id: executionId, hold_id: holdId }
         )
       )}
     >
@@ -89,6 +117,69 @@ export function HoldSignoffForm({
           <Field label="Rework Instruction" error={errors.rework_note?.message}>
             <Textarea rows={2} {...register('rework_note')} />
           </Field>
+          {requirements.length > 0 && (
+            <fieldset className="grid min-w-0 gap-2">
+              <legend className="font-semibold">
+                Material used or scrapped
+              </legend>
+              <p className="text-xs text-muted">
+                Record stock used on this attempt. Signing deducts these
+                quantities and releases the remaining reservation.
+              </p>
+              {lots.map((row, index) => {
+                const material = requirements.find(
+                  (item) => item.resource_code === row.resource_code
+                )!;
+                const lot = material.lot_options?.find(
+                  (item) => item.lot_number === row.lot_number
+                );
+                return (
+                  <Field
+                    key={row.id}
+                    label={`${material.name} · ${row.lot_number} (${material.unit})`}
+                    hint={`${amount(lot?.deductible_quantity ?? 0, material.unit)} usable`}
+                    error={
+                      errors.consumptions?.[index]?.actual_quantity?.message
+                    }
+                  >
+                    <Input
+                      type="number"
+                      min="0"
+                      max={Number(lot?.deductible_quantity ?? 0)}
+                      step={material.unit === 'units' ? 1 : 0.01}
+                      readOnly={stockUnused}
+                      {...register(`consumptions.${index}.actual_quantity`, {
+                        setValueAs: (value: string | number) =>
+                          value === '' ? 0 : value,
+                      })}
+                    />
+                  </Field>
+                );
+              })}
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 shrink-0 accent-primary"
+                  disabled={hasUsage}
+                  aria-invalid={!!errors.stock_unused}
+                  aria-describedby={
+                    errors.stock_unused ? unusedErrorId : undefined
+                  }
+                  {...register('stock_unused')}
+                />
+                No material was used or scrapped on this attempt.
+              </label>
+              {errors.stock_unused && (
+                <p
+                  id={unusedErrorId}
+                  role="alert"
+                  className="text-xs text-danger"
+                >
+                  {errors.stock_unused.message}
+                </p>
+              )}
+            </fieldset>
+          )}
         </>
       )}
       <Field label="QA username">

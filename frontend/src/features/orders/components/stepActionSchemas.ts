@@ -70,16 +70,38 @@ export const returnToQueueSchema = z.object({
   ),
 });
 
-export const reworkOrderSchema = (currentStep: number) =>
-  z.object({
-    target_step_sequence: z.coerce
-      .number<string | number>()
-      .int()
-      .min(1, 'Select an earlier step')
-      .max(currentStep - 1, 'Select an earlier step'),
-    rework_note: z
-      .string()
-      .trim()
-      .min(5, 'Provide rework instruction')
-      .max(500),
-  });
+export const reworkOrderSchema = (
+  currentStep: number,
+  materials: Requirement[]
+) =>
+  z
+    .object({
+      target_step_sequence: z.coerce
+        .number<string | number>()
+        .int()
+        .min(1, 'Select an earlier step')
+        .max(currentStep - 1, 'Select an earlier step'),
+      rework_note: z
+        .string()
+        .trim()
+        .min(5, 'Provide rework instruction')
+        .max(500),
+      stock_unused: z.boolean(),
+      consumptions: z.array(lotConsumption(materials)),
+    })
+    .refine(
+      ({ consumptions, stock_unused }) =>
+        !materials.length ||
+        stock_unused ||
+        consumptions.some((row) => row.actual_quantity > 0),
+      {
+        path: ['stock_unused'],
+        message:
+          'Enter the quantity used or scrapped, or confirm that no material was used.',
+      }
+    )
+    .transform(({ target_step_sequence, rework_note, consumptions }) => ({
+      target_step_sequence,
+      rework_note,
+      consumptions: consumptions.filter((row) => row.actual_quantity > 0),
+    }));

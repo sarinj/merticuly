@@ -86,6 +86,7 @@ class StepExecution(fields.Serializer):
     queued_at = fields.DateTimeField()
     started_at = fields.DateTimeField(allow_null=True)
     completed_at = fields.DateTimeField(allow_null=True)
+    hold_id = fields.IntegerField(allow_null=True, help_text="The current quality hold's audit event ID.")
     hold_reason = fields.CharField()
     held_by_operator = fields.CharField()
     qa_verified = fields.BooleanField()

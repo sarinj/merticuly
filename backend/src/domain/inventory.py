@@ -147,6 +147,19 @@ def group_consumption(
     return dict(grouped)
 
 
+def group_rework_consumption(
+    rows: Iterable[Consumption], recipe: Mapping[str, Decimal],
+) -> dict[str, list[Consumption]]:
+    grouped = defaultdict(list)
+    for row in rows:
+        if row.resource_code not in recipe:
+            raise InvalidFields({"consumptions": "Choose a material from the held step's recipe."})
+        if not row.lot_number or row.actual_quantity <= 0:
+            raise InvalidFields({"consumptions": "Choose a lot and enter a positive quantity for each used material."})
+        grouped[row.resource_code].append(row)
+    return dict(grouped)
+
+
 def lot_deductions(
     pool: Pool, lots: Sequence[Lot], rows: Sequence[Consumption], reserved: Mapping[str, Decimal],
 ) -> dict[str, Decimal]:

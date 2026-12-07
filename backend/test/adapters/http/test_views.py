@@ -11,7 +11,7 @@ from src.models import (
     Event, ExecutionStatus, ManufacturingOrder, MaterialConsumptionLog, Resource, ResourceReplenishmentLog,
     Station, Status, StockAdjustment,
 )
-from test.support import PACK, PEEK, TI, UDI, actor, finish, intake, order, pool, prepare_split_order
+from test.support import PACK, PEEK, TI, UDI, actor, finish, intake, latest_hold_id, order, pool, prepare_split_order
 
 
 pytestmark = pytest.mark.usefixtures("seeded")
@@ -64,9 +64,11 @@ def test_start_checks_capacity_then_stock_and_replenishment_unlocks():
     assert response.status_code == 409
     assert response.data["code"] == "station_unavailable"
 
-    orders.hold_order(order(82).order_code, "Check fixture alignment", actor("OP-QC-03"))
+    held = order(82)
+    orders.hold_order(held.order_code, "Check fixture alignment", actor("OP-QC-03"))
     assert client.post(url, payload, format="json").data["code"] == "station_unavailable"
-    orders.resolve_hold(order(82).order_code, "REWORK", actor("OP-QC-03"), 1, "Revise fixation geometry")
+    orders.resolve_hold(held.order_code, "REWORK", actor("OP-QC-03"), 1, "Revise fixation geometry",
+                        hold_id=latest_hold_id(held), consumptions=[])
     inventory.replenish_stock(TI, Decimal("500"), "LOT-TI-26120B", actor("OP-INV-01"))
     assert client.post(url, payload, format="json").status_code == 200
     assert ResourceReplenishmentLog.objects.get(lot_number="LOT-TI-26120B").quantity_added == 500
@@ -135,7 +137,8 @@ def test_zero_throughput_counts_down_and_held_stations_with_a_waiting_order():
     assert response.status_code == 409
     assert response.data["code"] == "station_unavailable"
 
-    orders.resolve_hold(order(85).order_code, "RESUME", operator)
+    held = order(85)
+    orders.resolve_hold(held.order_code, "RESUME", operator, hold_id=latest_hold_id(held))
     assert 1 not in client.get("/api/v1/pipeline/").data["bottleneck_alerts"]
 
 
@@ -156,7 +159,7 @@ def test_api_filters_and_validation_use_live_records():
 def test_material_free_step_requires_qa_and_writes_no_ledger(number, completed_step):
     current = order(number)
     if current.status == Status.ON_HOLD:
-        orders.resolve_hold(current.order_code, "RESUME", actor("OP-QC-03"))
+        orders.resolve_hold(current.order_code, "RESUME", actor("OP-QC-03"), hold_id=latest_hold_id(current))
     execution = current.step_executions.get(status=Status.IN_PROGRESS)
     assert execution.reserved_snapshot == {}
     before = list(Resource.objects.values_list("consumed_total", "reserved_quantity"))

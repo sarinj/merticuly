@@ -40,6 +40,7 @@ export interface Execution {
   station_code: string;
   queued_at: string;
   started_at: string | null;
+  hold_id: number | null;
   hold_reason: string;
   held_by_operator: string;
   qa_verified: boolean;

@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:e2e": "sh e2e/run.sh",
+    "test:e2e": "sh test/e2e/run.sh",
     "lint": "eslint .",
     "prepare": "cd .. && if [ -e .git ] && command -v husky >/dev/null 2>&1; then husky frontend/.husky; fi",
     "typecheck": "next typegen && tsc --noEmit"

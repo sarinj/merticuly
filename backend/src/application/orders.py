@@ -1,10 +1,11 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import datetime, tzinfo
 from decimal import Decimal
 
 from ..domain.errors import Conflict, InvalidFields
 from ..domain.inventory import (
-    ZERO, Consumption, Pool, Reservation, consume_pool, group_consumption, release_reservation, reserve_pool,
+    ZERO, Consumption, Lot, Pool, Reservation, consume_pool, group_consumption, group_rework_consumption,
+    release_reservation, reserve_pool,
 )
 from ..domain.orders import (
     OrderStatus, completion_for, require_rework_target, require_station, require_status, require_verification,
@@ -34,6 +35,21 @@ def release_step_materials(session: OrderSession, reserved: Reservation) -> str 
         if pool.is_raw_material:
             material_lot = session.last_consumed_raw_lot()
     return material_lot
+
+
+def record_lot_usage(
+    session: OrderSession, pool: Pool, lots: Sequence[Lot], rows: Sequence[Consumption],
+    reserved: Reservation, operator: Actor, at: datetime,
+) -> dict[str, Decimal]:
+    allocation = consume_pool(pool, lots, rows, reserved)
+    for lot in lots:
+        amount = allocation.get(lot.lot_number, ZERO)
+        if amount or lot.lot_number in reserved.lots.get(pool.code, {}):
+            session.save_lot(pool, lot)
+        if amount:
+            session.record_consumption(pool, lot, amount, operator, at)
+    session.save_pool(pool)
+    return allocation
 
 
 class OrderCommands:
@@ -125,20 +141,16 @@ class OrderCommands:
             deductions = []
             material_lot = None
             for pool, lots in materials:
-                allocation = consume_pool(pool, lots, rows_by_code[pool.code], reserved)
-                for lot in lots:
-                    amount = allocation.get(lot.lot_number, ZERO)
-                    if amount or lot.lot_number in reserved.lots.get(pool.code, {}):
-                        session.save_lot(pool, lot)
-                    if amount:
-                        session.record_consumption(pool, lot, amount, operator, now)
-                        deductions.append(f"{amount:g} {pool.unit} from {lot.lot_number}")
-                session.save_pool(pool)
+                allocation = record_lot_usage(session, pool, lots, rows_by_code[pool.code], reserved, operator, now)
+                deductions.extend(f"{amount:g} {pool.unit} from {number}" for number, amount in allocation.items() if amount)
                 total = sum(allocation.values(), ZERO)
                 if total and pool.is_raw_material:
                     material_lot = next(number for number, amount in allocation.items() if amount)
                 actual[pool.code] = total
 
+            released_raw_material = any(pool.is_raw_material and pool.code in reserved.quantities for pool, _ in materials)
+            if material_lot is None and released_raw_material:
+                material_lot = session.last_consumed_raw_lot()
             outcome = completion_for(order_code, step.sequence_number, actual.get("UDI_KIT", ZERO))
             session.complete_execution(operator, now)
             detail = f"{step.name} verified on {step.station_code}."
@@ -168,13 +180,20 @@ class OrderCommands:
     def resolve_hold(
         self, order_code: str, action: str, operator: Actor,
         target_step_sequence: int | None = None, rework_note: str = "",
-        *, execution_id: int | None = None,
+        consumptions: Iterable[Consumption] | None = None,
+        *, hold_id: int, execution_id: int | None = None,
     ) -> OrderRef:
+        if type(hold_id) is not int or hold_id < 1:
+            raise InvalidFields({"hold_id": "Select the quality hold you reviewed."})
         with self.transaction() as session:
             order = session.lock_order(order_code)
             require_status(order.status, OrderStatus.ON_HOLD)
             step = lock_expected_step(session, execution_id)
+            if hold_id != session.current_hold_id():
+                raise Conflict("The quality hold has changed. Review the current hold before signing.", code="invalid_state")
             if action == "RESUME":
+                if consumptions is not None:
+                    raise InvalidFields({"consumptions": "Report material use only when sending a step to rework."})
                 session.resume_execution()
                 session.audit("HOLD_RESUMED", f"Resumed on {step.station_code}.", operator, self.clock())
                 return session.save_order(OrderStatus.IN_PROGRESS)
@@ -182,8 +201,17 @@ class OrderCommands:
                 raise InvalidFields({"action": "Select RESUME or REWORK."})
 
             target = require_rework_target(step.sequence_number, target_step_sequence)
-            material_lot = release_step_materials(session, step.reservation)
-            session.rework_execution(rework_note, self.clock())
-            step_name, attempt_number = session.queue_step(target, self.clock())
-            session.audit("SENT_TO_REWORK", f"{step_name} · Attempt #{attempt_number} · {rework_note}", operator, self.clock())
+            if consumptions is None:
+                raise InvalidFields({"consumptions": "Submit the lots used on this attempt or an empty list if none were used."})
+            reserved = step.reservation
+            recipe = {**session.recipe("COMPLETE"), **reserved.quantities}
+            used = group_rework_consumption(consumptions, recipe)
+            now = self.clock()
+            for pool, lots in session.lock_materials(reserved.quantities.keys() | used.keys()):
+                record_lot_usage(session, pool, lots, used.get(pool.code, []), reserved, operator, now)
+            session.rework_execution(rework_note, now)
+            material_lot = session.last_consumed_raw_lot()
+            step_name, attempt_number = session.queue_step(target, now)
+            detail = f"{step_name} · Attempt #{attempt_number} · {rework_note}"
+            session.audit("SENT_TO_REWORK", detail, operator, now)
             return session.save_order(OrderStatus.QUEUED, material_lot=material_lot)

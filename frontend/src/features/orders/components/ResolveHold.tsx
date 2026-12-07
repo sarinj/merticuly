@@ -9,9 +9,10 @@ import { HoldSignoffForm } from './HoldSignoffForm';
 interface ResolveHoldProps {
   order: OrderDetail;
   execution: Execution;
+  holdId: number;
 }
 
-export function ResolveHold({ order, execution }: ResolveHoldProps) {
+export function ResolveHold({ order, execution, holdId }: ResolveHoldProps) {
   const [action, setAction] = useState<Resolution['action'] | null>(null);
   return (
     <section
@@ -42,6 +43,7 @@ export function ResolveHold({ order, execution }: ResolveHoldProps) {
           action={action}
           order={order}
           executionId={execution.id}
+          holdId={holdId}
           cancel={() => setAction(null)}
         />
       ) : (

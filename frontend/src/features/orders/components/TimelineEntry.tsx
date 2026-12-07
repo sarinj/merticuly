@@ -20,6 +20,7 @@ export function TimelineEntry({ event, order }: TimelineEntryProps) {
   const started = event.event_type === 'STEP_STARTED';
   const finished = event.event_type === 'STEP_COMPLETED';
   const created = event.event_type === 'ORDER_CREATED';
+  const reworked = event.event_type === 'SENT_TO_REWORK';
   const sequence = event.step?.sequence_number;
   const stepName =
     sequence === 1
@@ -99,10 +100,11 @@ export function TimelineEntry({ event, order }: TimelineEntryProps) {
     <>
       {event.detail}
       {actor && ` · ${actor}`}
-      {event.event_type === 'RETURNED_TO_QUEUE' && summary && (
+      {(event.event_type === 'RETURNED_TO_QUEUE' || reworked) && summary && (
         <>
           {' '}
-          · Released <span className="font-mono">{summary}</span>
+          · {reworked ? 'Used or scrapped' : 'Released'}{' '}
+          <span className="font-mono">{summary}</span>
           {!split && ` from ${event.lots[0].lot_number}`}
         </>
       )}

@@ -15,6 +15,6 @@ export async function serverFetch<T>(
     cache: 'no-store',
     signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
   });
-  if (!response.ok) throw new Error(`MES API returned ${response.status}`);
+  if (!response.ok) throw new Error(`Meticuly API returned ${response.status}`);
   return response.json();
 }

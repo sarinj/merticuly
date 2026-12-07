@@ -69,17 +69,29 @@ class HoldSerializer(StepActionSerializer):
     hold_reason = serializers.CharField(min_length=5, max_length=240)
 
 
+class ReworkConsumptionSerializer(ConsumptionSerializer):
+    lot_number = serializers.CharField(max_length=64)
+    actual_quantity = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal("0.01"))
+
+
 class ResolveHoldSerializer(StepActionSerializer):
+    hold_id = serializers.IntegerField(min_value=1, help_text="The current_execution.hold_id the reviewer inspected.")
     action = serializers.ChoiceField(choices=["RESUME", "REWORK"])
     target_step_sequence = serializers.IntegerField(min_value=1, max_value=4, required=False)
     rework_note = serializers.CharField(min_length=5, max_length=500, required=False)
+    consumptions = ReworkConsumptionSerializer(
+        many=True, required=False,
+        help_text="Required for REWORK. List the actual quantity used on the failed attempt from each lot, or [] for none.",
+    )
 
     def validate(self, data):
         if data["action"] == "REWORK":
             missing = {key: "This field is required for rework." for key in
-                       ("target_step_sequence", "rework_note") if key not in data}
+                       ("target_step_sequence", "rework_note", "consumptions") if key not in data}
             if missing:
                 raise serializers.ValidationError(missing)
+        elif "consumptions" in data:
+            raise serializers.ValidationError({"consumptions": "Report material use only when sending a step to rework."})
         return data
 
 

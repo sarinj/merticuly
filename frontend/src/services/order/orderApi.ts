@@ -27,7 +27,7 @@ export const getOrderDetail = (
 export type Resolution = (
   | { action: 'RESUME' }
   | (z.output<ReturnType<typeof reworkOrderSchema>> & { action: 'REWORK' })
-) & { execution_id: number };
+) & { execution_id: number; hold_id: number };
 
 export async function createOrder(input: z.output<typeof createOrderSchema>) {
   const { data } = await postAsOperator<OrderDetail>('orders/', input);

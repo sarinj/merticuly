@@ -1,9 +1,11 @@
 from collections import defaultdict
+from contextlib import contextmanager
 from datetime import timedelta
 from decimal import Decimal
 
 from django.core.paginator import Paginator
-from django.db.models import Case, Count, Exists, F, OuterRef, Prefetch, Q, Sum, TextField, When
+from django.db import connection, transaction
+from django.db.models import Case, Count, Exists, F, OuterRef, Prefetch, Q, Subquery, Sum, TextField, When
 from django.db.models.functions import Cast, Floor
 from django.utils import timezone
 
@@ -16,11 +18,14 @@ from ...models import (
 from ...domain.inventory import allocatable_quantity
 from ...domain.orders import is_overdue, step_is_bottleneck
 from . import movements
-from .records import get_row
+from .records import get_row, latest_hold_ids
 
 
 def order_queryset(history=False):
-    executions = OrderStepExecution.objects.select_related("step", "held_by").order_by("step__sequence_number", "attempt_number")
+    hold_ids = latest_hold_ids(OuterRef("order_id"), OuterRef("step_id"))
+    executions = OrderStepExecution.objects.select_related("step", "held_by").annotate(
+        hold_id=Case(When(status=Status.ON_HOLD, then=Subquery(hold_ids[:1]))),
+    ).order_by("step__sequence_number", "attempt_number")
     if not history:
         executions = executions.filter(status__in=[Status.QUEUED, *OCCUPIED])
     return ManufacturingOrder.objects.select_related("current_step").prefetch_related(
@@ -87,7 +92,8 @@ def execution_data(execution):
     return {
         "id": execution.pk, "attempt_number": execution.attempt_number, "status": execution.status, "station_code": execution.station_code,
         "queued_at": execution.queued_at, "started_at": execution.started_at, "completed_at": execution.completed_at,
-        "hold_reason": execution.hold_reason, "held_by_operator": execution.held_by.name if execution.held_by else execution.held_by_operator,
+        "hold_id": execution.hold_id, "hold_reason": execution.hold_reason,
+        "held_by_operator": execution.held_by.name if execution.held_by else execution.held_by_operator,
         "qa_verified": execution.qa_verified, "reserved_snapshot": execution.reserved_snapshot,
     }
 
@@ -154,6 +160,16 @@ def floor_data():
     return columns, [pool_data(pool) for pool in pools.values()]
 
 
+@contextmanager
+def floor_snapshot():
+    # A step can finish between the order, execution, stock and dispatch queries.
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        yield
+
+
+@floor_snapshot()
 def dashboard():
     steps, pools = floor_data()
     orders = [order for step in steps for order in [*step["active_orders"], *step["queued_orders"]]]
@@ -189,6 +205,7 @@ def dashboard():
     }
 
 
+@floor_snapshot()
 def pipeline():
     steps, pools = floor_data()
     return {
@@ -213,6 +230,8 @@ def order_audit_data(order, pools):
             attempts[(Event.STEP_COMPLETED, execution.step_id, execution.completed_at)] = execution
         elif execution.status == ExecutionStatus.RETURNED:
             attempts[(Event.RETURNED_TO_QUEUE, execution.step_id, execution.completed_at)] = execution
+        elif execution.status == ExecutionStatus.REWORKED:
+            attempts[(Event.SENT_TO_REWORK, execution.step_id, execution.completed_at)] = execution
 
     deductions = defaultdict(list)
     for log in order.consumption_logs.select_related("resource").order_by("pk"):
